@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+**/node_modules/
+.pnp
+.pnp.js
+
+# Environment Variables & Secrets (NEVER COMMIT)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Build & Production Outputs
+dist/
+build/
+**/dist/
+**/build/
+.vite/
+**/.vite/
+out/
+.next/
+
+# Logs & Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.log
+
+# Editor & OS Files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+
+# Local Vector DB / Caches / Uploads
+chroma_db/
+**/chroma_db/
+uploads/
+**/uploads/
+*.sqlite
+*.db
+.cache/
+**/.cache/
+
+# Bun / Cloudflare / Supabase local artifacts (voice-pipeline)
+.wrangler/
+**/.wrangler/
+supabase/.branches/
+supabase/.temp/

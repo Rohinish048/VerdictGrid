@@ -1,0 +1,230 @@
+import Groq from 'groq-sdk';
+import { SYNTHESIZER_JSON_SCHEMA_INSTRUCTION } from './schema.js';
+import { parsePitchDetails } from './parsePitchDetails.js';
+import { createGroqChatCompletion } from '../config/models.js';
+import dotenv from 'dotenv';
+dotenv.config();
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Trims text cleanly at a true sentence boundary (ignoring decimals like $3.2M, 1.4%, or ₹6.5 Cr).
+ */
+function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+
+  const sliced = clean.slice(0, maxLen);
+  // Match a period/!/? that is NOT between digits and is followed by whitespace or end of string
+  const matches = [...sliced.matchAll(/(?<!\d)[.!?](?=\s|$)|(?<=\d)[.!?](?!\d)(?=\s|$)/g)];
+  const lastMatch = matches.length > 0 ? matches[matches.length - 1] : null;
+
+  if (lastMatch && lastMatch.index >= minLen) {
+    return sliced.slice(0, lastMatch.index + 1).trim();
+  }
+
+  const lastSpace = sliced.lastIndexOf(' ');
+  const fallback = lastSpace >= minLen ? sliced.slice(0, lastSpace) : sliced;
+  return `${fallback.replace(/[,;:\s]+$/, '')}.`;
+}
+
+/**
+ * Computes final score strictly from the 4 explicit sub-scores (0-10)
+ * using fixed weights so different startups naturally separate while
+ * identical inputs at temperature: 0 stay consistent.
+ */
+function computeWeightedScore(subScores, findings = {}) {
+  const clamp = (n) => Math.max(1.0, Math.min(9.5, Number(n) || 5.5));
+
+  if (subScores && typeof subScores === 'object') {
+    const market = clamp(subScores.market);
+    const moat = clamp(subScores.moat);
+    const unitEconomics = clamp(subScores.unitEconomics);
+    const riskSafety = clamp(subScores.riskSafety);
+
+    const raw =
+      market * 0.25 +
+      moat * 0.20 +
+      unitEconomics * 0.30 +
+      riskSafety * 0.25;
+
+    return Math.round(Math.max(1.0, Math.min(9.5, raw)) * 10) / 10;
+  }
+
+  // Fallback only if LLM omitted subScores
+  const weightedKeys = [
+    { key: 'market', weight: 0.25 },
+    { key: 'competitor', weight: 0.20 },
+    { key: 'financial', weight: 0.30 },
+    { key: 'risk', weight: 0.25 },
+  ];
+  const confScores = { high: 8.0, medium: 6.5, low: 4.8 };
+  let total = 0;
+  let totalWeight = 0;
+
+  for (const { key, weight } of weightedKeys) {
+    const f = findings[key];
+    if (!f) continue;
+    const conf = typeof f.confidence === 'string' ? f.confidence.toLowerCase() : 'medium';
+    total += (confScores[conf] ?? 6.5) * weight;
+    totalWeight += weight;
+  }
+
+  if (totalWeight === 0) return 5.5;
+  return Math.round(Math.max(1.0, Math.min(9.5, total / totalWeight)) * 10) / 10;
+}
+
+/**
+ * Locks recommendation strictly to the numeric score band so label and score never contradict.
+ */
+function getRecommendationForScore(score) {
+  if (score >= 7.5) return 'Invest';
+  if (score >= 6.0) return 'Invest — Conditional';
+  if (score >= 4.5) return 'Hold — More Diligence';
+  return 'Pass';
+}
+
+function buildFallbackCardSummary(details, idea = '') {
+  const cleanIdea = String(idea || '').replace(/\s+/g, ' ').trim();
+  const base = `${details.companyName} (${details.stage}, ${details.sector}) is raising ${details.targetRaise || 'TBD'}.`;
+  if (!cleanIdea) return base;
+  const remaining = Math.max(0, 290 - base.length - 1);
+  if (remaining < 40) return base;
+  return `${base} ${trimAtSentenceBoundary(cleanIdea, remaining, 40)}`;
+}
+
+export async function runSynthesizer(idea, findings, emitPoint = () => {}) {
+  const details = parsePitchDetails(idea);
+  const apiKey = process.env.GROQ_API_KEY;
+  const fallbackScore = computeWeightedScore(null, findings);
+
+  if (apiKey && apiKey.trim().length > 10) {
+    try {
+      const groq = new Groq({ apiKey });
+      const prompt = `
+You are the Managing Partner of a top-tier Venture Capital firm chairing an Investment Committee meeting.
+
+Startup: ${details.companyName}
+Sector: ${details.sector}
+Stage: ${details.stage}
+Target Raise: ${details.targetRaise}
+
+Founder's Pitch:
+${idea}
+
+Agent Research Findings:
+1. Market Analyst: ${JSON.stringify(findings.market)}
+2. Competitor Scout: ${JSON.stringify(findings.competitor)}
+3. Financial Modeler: ${JSON.stringify(findings.financial)}
+4. Risk Assessor: ${JSON.stringify(findings.risk)}
+
+Your task:
+1. Identify 1-2 CONSENSUS points where multiple agents agree (e.g., "All 3 agents flag strong market timing")
+2. Identify 1 TENSION point where agents have conflicting views (e.g., "Financial Modeler sees margin compression risk while Market Analyst sees pricing power")
+3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings (do NOT cluster everything around 6.5 — strong SaaS with >75% margin and low churn should score 7.8–8.8; mixed hardware/early pitches 5.8–7.2; weak/high-risk pitches 3.5–5.4):
+  - "market": TAM size, growth rate, urgency of pain.
+  - "moat": differentiation, switching costs, incumbent advantage.
+  - "unitEconomics": gross margin, LTV/CAC, churn, runway.
+  - "riskSafety": lower risk = higher score (10 = very safe, 3 = severe regulatory/execution risk).
+4. Write a final VERDICT with a clear recommendation and a concise 4-sentence reasoning paragraph (strictly 650–800 characters total, ~100–125 words) following this flow:
+  - Sentence 1: Core thesis, market context, and traction.
+  - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
+  - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
+  - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
+5. Also include a "cardSummary" string inside "verdict" (2 complete sentences, strictly 220–260 characters, ~35–42 words): a punchy Deal Flow card teaser pulling out the startup's stage, core product, key numbers (MRR/ARR, users, margin, or churn), and raise/valuation. End cleanly with a period. No filler, no ellipsis.
+
+The verdict must be written for a sophisticated non-technical investor. Reference actual numbers and named factors from the agent findings. Avoid all generic VC jargon or repetitive phrasing.
+
+${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
+`;
+
+      const response = await createGroqChatCompletion(groq, {
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are the Managing Partner of a top Venture Capital firm. Synthesize the 4 agent findings into a decisive, specific, plain-English investment verdict. Reference actual data points from the agents. Be direct — investors need clarity, not hedge words.',
+          },
+          { role: 'user', content: prompt },
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0,
+      });
+
+      const result = JSON.parse(response.choices[0].message.content);
+
+      // Compute final score deterministically from the 4 sub-scores
+      if (result.verdict) {
+        result.verdict.subScores = result.subScores || null;
+        result.verdict.score = computeWeightedScore(result.subScores, findings);
+        result.verdict.recommendation = getRecommendationForScore(result.verdict.score);
+      }
+
+      // Hard safety trim at true sentence boundary (ignores decimals like $3.2M or 1.4%)
+      if (result.verdict?.reasoning && result.verdict.reasoning.length > 820) {
+        result.verdict.reasoning = trimAtSentenceBoundary(result.verdict.reasoning, 820, 400);
+      }
+
+      // Keep cardSummary complete at a true sentence boundary
+      if (result.verdict) {
+        if (typeof result.verdict.cardSummary === 'string' && result.verdict.cardSummary.trim()) {
+          result.verdict.cardSummary = trimAtSentenceBoundary(result.verdict.cardSummary, 300, 180);
+        } else {
+          result.verdict.cardSummary = buildFallbackCardSummary(details, idea);
+        }
+      }
+
+      if (Array.isArray(result.debatePoints)) {
+        for (const point of result.debatePoints) {
+          emitPoint(point);
+          await sleep(200);
+        }
+      }
+
+      return result;
+    } catch (err) {
+      console.warn('[Synthesizer Groq Fallback]:', err.message);
+    }
+  }
+
+  const marketText = findings.market?.finding || '';
+  const financialText = findings.financial?.finding || '';
+  const competitorText = findings.competitor?.finding || '';
+  const riskText = findings.risk?.finding || '';
+  const targetRaise = details.targetRaise || 'Not specified';
+
+  const marketConf = (findings.market?.confidence || 'medium').toUpperCase();
+  const riskConf = (findings.risk?.confidence || 'medium').toUpperCase();
+  const finConf = (findings.financial?.confidence || 'medium').toUpperCase();
+
+  const simulatedDebatePoints = [
+    {
+      topic: `Specialist Confidence Synthesis (Fallback Mode)`,
+      agreement: true,
+      agentsInvolved: ['market', 'competitor', 'financial', 'risk'],
+      note: `Live LLM synthesis was temporarily unavailable, so this summary aggregates the completed specialist runs for ${details.companyName}. Market Analyst confidence: ${marketConf}. Financial Modeler confidence: ${finConf}. Risk Assessor confidence: ${riskConf}. Review each individual agent card for exact cited metrics.`,
+    },
+    {
+      topic: `Execution & Downside Verification Required — Financial vs. Risk`,
+      agreement: false,
+      agentsInvolved: ['financial', 'risk'],
+      note: `Target raise stated as ${targetRaise}. Before committing capital, verify unit economics from the Financial Modeler alongside the regulatory and execution threats flagged by the Risk Assessor.${riskText ? ' Risk flags were returned and should be reviewed directly.' : ''}${competitorText ? ' Competitive positioning data is available in the Competitor Scout card.' : ''}`,
+    },
+  ];
+
+  for (const point of simulatedDebatePoints) {
+    emitPoint(point);
+    await sleep(250);
+  }
+
+  return {
+    isFallback: true,
+    debatePoints: simulatedDebatePoints,
+    verdict: {
+      score: fallbackScore,
+      recommendation: `${getRecommendationForScore(fallbackScore)} (Fallback)`,
+      cardSummary: buildFallbackCardSummary(details, idea),
+      reasoning: `${details.companyName} received a deterministic fallback score of ${fallbackScore}/10 because the live synthesis model could not be reached. This score is calculated directly from the 4 specialist agents' confidence ratings rather than a full narrative synthesis. Market, competitor, financial, and risk findings were still captured${marketText || financialText ? ' and are ready for direct inspection in the dossier' : ''}. Re-run synthesis when model connectivity recovers for a full Managing Partner verdict.`,
+    },
+  };
+}

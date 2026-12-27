@@ -1,0 +1,89 @@
+export function parsePitchDetails(rawText = '') {
+  if (!rawText || typeof rawText !== 'string') {
+    return {
+      companyName: 'Startup Case',
+      stage: 'Seed / Series A',
+      targetRaise: 'Not specified',
+      sector: 'Technology & Software',
+      cleanSummary: 'Early-stage venture opportunity under diligence review.',
+    };
+  }
+
+  const text = rawText.trim();
+
+  // Extract Company Name
+  let companyName = 'Startup Venture';
+  const explicitMatch = text.match(/(?:Company|Startup|Name):\s*([^\n\r,]+)/i);
+  const calledMatch = text.match(/\b(?:called|named)\s+([A-Z][A-Za-z0-9.\s&-]{1,32}?)(?=[:.,\n]|$)/i);
+
+  if (explicitMatch?.[1]) {
+    companyName = explicitMatch[1].trim();
+  } else if (calledMatch?.[1]) {
+    companyName = calledMatch[1].trim();
+  } else {
+    const firstLine = text.split('\n')[0].trim();
+    if (firstLine.length > 3 && firstLine.length < 50 && !firstLine.includes('.')) {
+      companyName = firstLine.replace(/^(Company|Startup|Name):\s*/i, '').trim();
+    } else {
+      companyName = text.slice(0, 32).split(/[\n,.]/)[0].trim() || 'Startup Venture';
+    }
+  }
+
+  // Extract Stage
+  let stage = 'Seed / Series A';
+  const stageMatch = text.match(/(?:Stage|Round):\s*([^\n\r]+)/i);
+  if (stageMatch?.[1]) {
+    stage = stageMatch[1].trim();
+  } else if (/pre[-\s]?seed/i.test(text)) {
+    stage = 'Pre-Seed';
+  } else if (/series\s+[a-d]/i.test(text)) {
+    const s = text.match(/series\s+[a-d]/i);
+    stage = s ? s[0].replace(/\b\w/g, (c) => c.toUpperCase()) : 'Series A';
+  } else if (/\bseed\b/i.test(text)) {
+    stage = 'Seed Round';
+  }
+
+  // Extract Target Raise / Valuation (no hardcoded $2.5M fallback)
+  let targetRaise = 'Not specified';
+  const raisingMatch = text.match(/rais(?:ing|e)\s+(?:[$₹]|USD|INR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore)?)/i);
+  const currencyMatch = text.match(/(?:[$₹]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
+  if (raisingMatch?.[0]) {
+    targetRaise = raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
+  } else if (currencyMatch?.[0]) {
+    targetRaise = currencyMatch[0].trim();
+  }
+
+  // Extract Sector
+  let sector = 'Technology & Software';
+  const sectorMatch = text.match(/(?:Sector|Industry|Category):\s*([^\n\r]+)/i);
+  if (sectorMatch?.[1]) {
+    sector = sectorMatch[1].trim();
+  } else if (/climate|solar|battery|energy|carbon|green|sustainability/i.test(text)) {
+    sector = 'Climate Tech & Energy';
+  } else if (/health|ehr|hipaa|medical|clinical/i.test(text)) {
+    sector = 'Healthcare & AI Medicine';
+  } else if (/supply chain|logistics|freight|fleet/i.test(text)) {
+    sector = 'Supply Chain & Fleet Intelligence';
+  } else if (/crypto|identity|zero-knowledge|kyc|web3/i.test(text)) {
+    sector = 'Identity & Compliance';
+  } else if (/gpu|compute|cloud|infrastructure/i.test(text)) {
+    sector = 'AI Infrastructure & Cloud';
+  } else if (/fintech|payment|fx|treasury|bank|gst|invoice/i.test(text)) {
+    sector = 'Fintech & Payments';
+  } else if (/edtech|learning|education/i.test(text)) {
+    sector = 'EdTech & Learning';
+  } else if (/saas|software|b2b/i.test(text)) {
+    sector = 'B2B SaaS';
+  }
+
+  // Clean full summary (no truncation)
+  const cleanSummary = text.replace(/^(Company|Stage|Sector|Target Raise):[^\n]*\n?/gim, '').trim();
+
+  return {
+    companyName,
+    stage,
+    targetRaise,
+    sector,
+    cleanSummary,
+  };
+}

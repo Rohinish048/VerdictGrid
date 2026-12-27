@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="vg-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#020617" />
+    </linearGradient>
+    <linearGradient id="vg-accent" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect width="64" height="64" rx="16" fill="url(#vg-bg)" />
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="#22D3EE" stroke-opacity="0.28" stroke-width="2" />
+
+  
+  <rect x="13" y="13" width="16" height="16" rx="4" fill="url(#vg-accent)" fill-opacity="0.25" />
+  <rect x="35" y="13" width="16" height="16" rx="4" fill="url(#vg-accent)" fill-opacity="0.25" />
+  <rect x="13" y="35" width="16" height="16" rx="4" fill="url(#vg-accent)" fill-opacity="0.25" />
+  <rect x="35" y="35" width="16" height="16" rx="4" fill="url(#vg-accent)" fill-opacity="0.45" />
+
+  
+  <path d="M17 21L32 45L47 21" stroke="url(#vg-accent)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
