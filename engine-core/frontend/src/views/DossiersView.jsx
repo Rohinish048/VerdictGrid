@@ -1,576 +1,684 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Routes, Route, Navigate, useNavigate, useLocation, useParams } from 'react-router-dom';
-import { Header } from './components/Header.jsx';
-import { Footer } from './components/Footer.jsx';
-import { AuthModal } from './components/AuthModal.jsx';
-import { HomeView } from './views/HomeView.jsx';
-import { AuthView } from './views/AuthView.jsx';
-import { WarRoomView } from './views/WarRoomView.jsx';
-import { DealFlowView } from './views/DealFlowView.jsx';
-import { DossiersView } from './views/DossiersView.jsx';
-import { CompareView, DEMO_DEAL } from './views/CompareView.jsx';
-import { ProfileView } from './views/ProfileView.jsx';
-import { useCaseSocket } from './hooks/useCaseSocket.js';
-import { useAuth } from './context/AuthContext.jsx';
-import { useTheme } from './context/ThemeContext.jsx';
-import { Loader2 } from 'lucide-react';
-import { API_BASE_URL } from './config';
+import { useState, useMemo, useEffect } from 'react';
+import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
+import { useTheme } from '../context/ThemeContext.jsx';
+import {
+  FileDown, Sparkles, CheckCircle2, AlertTriangle, Scale,
+  ArrowLeft, PlusCircle, BarChart3, Swords, FileText
+} from 'lucide-react';
+import { PrintableReport } from '../components/PrintableReport.jsx';
+import { DEMO_DEAL } from './CompareView.jsx';
 
-const ACTIVE_CASE_ID_KEY = 'verdictgrid_active_case_id';
-const ACTIVE_CASE_IDEA_KEY = 'verdictgrid_active_case_idea';
+const normalizeNewlines = (str = '') =>
+  String(str).replace(/\\n/g, '\n').replace(/\\r/g, '');
 
-const TAB_TO_PATH = {
-  home: '/',
-  auth: '/auth',
-  warroom: '/warroom',
-  dealflow: '/dealflow',
-  dossiers: '/dossiers',
-  compare: '/compare',
-  profile: '/profile',
-};
+function buildRadarData(selectedDeal) {
+  if (!selectedDeal?.agentStates) {
+    return [
+      { subject: 'Market Sizing', A: 75, fullMark: 100 },
+      { subject: 'Moat Strength', A: 70, fullMark: 100 },
+      { subject: 'Unit Economics', A: 65, fullMark: 100 },
+      { subject: 'Risk Profile', A: 80, fullMark: 100 },
+      { subject: 'Conviction', A: 85, fullMark: 100 },
+    ];
+  }
 
-function getActiveTabFromPath(pathname) {
-  if (pathname === '/') return 'home';
-  const segment = pathname.split('/')[1];
-  return TAB_TO_PATH[segment] ? segment : 'home';
+  const score = parseFloat(selectedDeal?.verdict?.score || 7) * 10;
+  const confScore = (c, fallback) =>
+    c === 'high' ? 88 : c === 'medium' ? 68 : c === 'low' ? 45 : fallback;
+
+  const marketConf = confScore(selectedDeal.agentStates.market?.finding?.confidence?.toLowerCase(), 70);
+  const competitorConf = confScore(selectedDeal.agentStates.competitor?.finding?.confidence?.toLowerCase(), 68);
+  const financialConf = confScore(selectedDeal.agentStates.financial?.finding?.confidence?.toLowerCase(), 65);
+  const riskConf = confScore(selectedDeal.agentStates.risk?.finding?.confidence?.toLowerCase(), 65);
+
+  return [
+    { subject: 'Market Sizing', A: marketConf, fullMark: 100 },
+    { subject: 'Moat Strength', A: competitorConf, fullMark: 100 },
+    { subject: 'Unit Economics', A: financialConf, fullMark: 100 },
+    { subject: 'Risk Profile', A: riskConf, fullMark: 100 },
+    { subject: 'Conviction', A: Math.min(99, score), fullMark: 100 },
+  ];
 }
 
-function parseCompanyName(idea = '') {
-  if (!idea) return 'Startup Case';
-  const explicitMatch = idea.match(/(?:Company|Startup|Name):\s*([^\n\r,]+)/i);
+function parseCompanyName(selectedDeal) {
+  const idea = selectedDeal?.idea || '';
+  const explicitMatch = idea.match(/(?:Company|Startup|Name|Project):\s*([^\n\r,]+)/i);
   if (explicitMatch?.[1]) return explicitMatch[1].trim();
   const calledMatch = idea.match(/\b(?:called|named)\s+([A-Z][A-Za-z0-9.\s&-]{1,30}?)(?=[:.,\n]|$)/i);
   if (calledMatch?.[1]) return calledMatch[1].trim();
-  const firstLine = idea.split('\n')[0].trim();
-  if (firstLine.length > 3 && firstLine.length < 60 && !firstLine.includes('.')) return firstLine;
-  return idea.slice(0, 40).trim();
-}
 
-function parseRaise(idea = '') {
-  const raisingMatch = idea.match(/rais(?:ing|e)\s+(?:[$₹]|USD|INR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore)?)/i);
-  if (raisingMatch?.[0]) {
-    return raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
+  if (selectedDeal?.name && !/^evaluating\s+a\s+/i.test(selectedDeal.name)) {
+    return selectedDeal.name.length > 40
+      ? selectedDeal.name.slice(0, 37).trim() + '...'
+      : selectedDeal.name;
   }
-  const currencyMatch = idea.match(/(?:[$₹]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
-  return currencyMatch ? currencyMatch[0].trim() : null;
-}
 
-function ProtectedRoute({ isAuthenticated, children }) {
-  if (!isAuthenticated) {
-    return <Navigate to="/auth" replace />;
+  const fl = idea.split('\n')[0].trim();
+  if (fl.length > 3 && fl.length < 45 && !fl.includes('.')) {
+    return fl.replace(/^(Company|Startup|Project):\s*/i, '');
   }
-  return children;
+  const words = fl.split(' ');
+  if (words.length > 5) {
+    return words.slice(0, 4).join(' ') + '...';
+  }
+  return fl.slice(0, 32).trim() || 'Startup Case';
 }
 
-function DossiersRoute({
+function getShortVerdict(text = '') {
+  const sentences = String(text).split(/(?<=[.!?])\s+/);
+  if (sentences.length >= 2) {
+    return `${sentences[0].trim()} ${sentences[1].trim()}`;
+  }
+  return text;
+}
+
+function readPathId() {
+  if (typeof window === 'undefined') return '';
+  return decodeURIComponent(window.location.pathname.split('/dossiers/')[1] || '').split('/')[0];
+}
+
+function renderRichText(text = '') {
+  // Supports both **bold** and [label](https://...) inline citations
+  const tokenRegex = /(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  const parts = String(text).split(tokenRegex);
+
+  return parts.map((part, j) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={j} className="text-slate-900 dark:text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (linkMatch) {
+      return (
+        <a
+          key={j}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-cyan-600 dark:text-cyan-400 underline decoration-cyan-500/40 hover:decoration-cyan-400 font-medium mx-0.5"
+        >
+          {linkMatch[1]}
+        </a>
+      );
+    }
+    return <span key={j}>{part}</span>;
+  });
+}
+
+function AgentFindingPanel({ agentState, label, colorClass }) {
+  const finding = agentState?.finding;
+  if (!finding?.finding) return null;
+
+  const lines = normalizeNewlines(finding.finding)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const sources = Array.isArray(finding?.sources) ? finding.sources : [];
+
+  return (
+    <div className={`border-l-4 ${colorClass} bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 p-4 sm:p-5 rounded-r-2xl shadow-sm space-y-3`}>
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <span className="font-telemetry-sm text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
+          {label}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {sources.length > 0 ? (
+            <span className="font-telemetry-sm text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/70 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30">
+              {sources.length} {sources.length === 1 ? 'Source' : 'Sources'}
+            </span>
+          ) : (
+            <span className="font-telemetry-sm text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-white/10">
+              Model Estimate
+            </span>
+          )}
+          <span className="font-telemetry-sm text-[10px] font-extrabold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/40 uppercase">
+            {finding.verdictTag || 'Validated'}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {lines.map((line, i) => (
+          <p key={i} className="text-[12.5px] text-slate-700 dark:text-slate-300 leading-relaxed font-sans">
+            {renderRichText(line)}
+          </p>
+        ))}
+      </div>
+
+      {sources.length > 0 && (
+        <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex flex-wrap gap-1.5">
+          {sources.map((src, idx) => (
+            <a
+              key={src.id || `${src.url}-${idx}`}
+              href={src.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-telemetry-sm bg-slate-50 dark:bg-white/5 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-600 dark:text-slate-300 hover:text-cyan-700 dark:hover:text-cyan-300 border border-slate-200 dark:border-white/10 transition-colors"
+            >
+              <span className="font-bold text-cyan-600 dark:text-cyan-400">[{idx + 1}]</span>
+              <span className="truncate max-w-[140px]">{src.label}</span>
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DossiersView({
   selectedDeal,
-  completedCases,
+  completedCases = [],
   onSelectDeal,
   currentAnalysis,
   onGoToDealFlow,
   onGoToCompare,
   onStartNew,
 }) {
-  const { caseId } = useParams();
-  const matchedDeal = caseId
-    ? caseId === DEMO_DEAL.id
-      ? DEMO_DEAL
-      : completedCases.find((c) => (c.id || c._id) === caseId) || selectedDeal
-    : selectedDeal;
+  const [activeTab, setActiveTab] = useState('memo');
+  const [pathId, setPathId] = useState(readPathId);
+  const { isDark } = useTheme();
 
+  // Keep pathId synced with browser back/forward navigation
   useEffect(() => {
-    if (caseId && matchedDeal && matchedDeal.id !== selectedDeal?.id) {
-      onSelectDeal(matchedDeal);
-    }
-  }, [caseId, matchedDeal, selectedDeal, onSelectDeal]);
+    const handlePopState = () => setPathId(readPathId());
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
-  return (
-    <DossiersView
-      selectedDeal={matchedDeal}
-      completedCases={completedCases}
-      onSelectDeal={onSelectDeal}
-      currentAnalysis={currentAnalysis}
-      onGoToDealFlow={onGoToDealFlow}
-      onGoToCompare={onGoToCompare}
-      onStartNew={onStartNew}
-    />
-  );
-}
-
-export default function App() {
-  const { isAuthenticated, isLoading, token } = useAuth();
-  useTheme();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const activeTab = getActiveTabFromPath(location.pathname);
-
-  const [caseId, setCaseId] = useState(() => {
-    try {
-      return localStorage.getItem(ACTIVE_CASE_ID_KEY) || null;
-    } catch {
-      return null;
-    }
-  });
-  const [currentCaseIdea, setCurrentCaseIdea] = useState(() => {
-    try {
-      return localStorage.getItem(ACTIVE_CASE_IDEA_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [selectedDeal, setSelectedDeal] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [fetchError, setFetchError] = useState(null);
-  const [profileRefreshKey, setProfileRefreshKey] = useState(0);
-  const [warRoomResetKey, setWarRoomResetKey] = useState(0);
-
-  useEffect(() => {
-    try {
-      if (caseId) {
-        localStorage.setItem(ACTIVE_CASE_ID_KEY, caseId);
-      } else {
-        localStorage.removeItem(ACTIVE_CASE_ID_KEY);
-      }
-    } catch {
-      // ignore
-    }
-  }, [caseId]);
-
-  useEffect(() => {
-    try {
-      if (currentCaseIdea) {
-        localStorage.setItem(ACTIVE_CASE_IDEA_KEY, currentCaseIdea);
-      } else {
-        localStorage.removeItem(ACTIVE_CASE_IDEA_KEY);
-      }
-    } catch {
-      // ignore
-    }
-  }, [currentCaseIdea]);
-
-  const [completedCases, setCompletedCases] = useState(() => {
-    try {
-      const saved = localStorage.getItem('verdictgrid_completed_cases');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('verdictgrid_completed_cases', JSON.stringify(completedCases));
-    } catch (e) {
-      console.error('Failed to save completed cases', e);
-    }
+  const availableDossiers = useMemo(() => {
+    const list = Array.isArray(completedCases) ? completedCases : [];
+    const hasDemo = list.some((d) => (d._id || d.id) === DEMO_DEAL.id);
+    return hasDemo ? list : [...list, DEMO_DEAL];
   }, [completedCases]);
 
-  // Load existing cases from MongoDB Atlas and wrap findings[k] inside agentStates[k].finding
-  useEffect(() => {
-    if (!isAuthenticated || !token) return;
+  const routeDeal = useMemo(() => {
+    if (!pathId) return null;
+    return availableDossiers.find((d) => String(d._id || d.id) === pathId) || null;
+  }, [availableDossiers, pathId]);
 
-    fetch(`${API_BASE_URL}/api/cases`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        const list = Array.isArray(data) ? data : data.cases || [];
-        if (list.length > 0) {
-          const normalized = list.map((c) => {
-            const id = c.id || c._id;
-            const agentStates =
-              c.agentStates ||
-              (c.findings
-                ? Object.fromEntries(
-                    ['market', 'competitor', 'financial', 'risk']
-                      .filter((k) => c.findings[k])
-                      .map((k) => [
-                        k,
-                        {
-                          status: 'done',
-                          finding: c.findings[k],
-                        },
-                      ])
-                  )
-                : {});
-            return {
-              ...c,
-              id,
-              name: c.startupName || c.name || parseCompanyName(c.idea),
-              score:
-                c.score ??
-                (c.verdict?.score != null ? Number(c.verdict.score).toFixed(1) : '0.0'),
-              agentStates,
-            };
-          });
-          setCompletedCases(normalized);
-        }
-      })
-      .catch((err) => console.error('Failed to load cases from API:', err));
-  }, [isAuthenticated, token]);
+  const activeDeal =
+    routeDeal ||
+    selectedDeal ||
+    currentAnalysis ||
+    (completedCases.length > 0 ? completedCases[0] : DEMO_DEAL);
 
-  const {
-    isConnected,
-    agentStates,
-    debatePoints,
-    verdict,
-    fullCaseData,
-    error: socketError,
-    resetState,
-  } = useCaseSocket(caseId);
-
-  const [registeredCaseIds, setRegisteredCaseIds] = useState(() => new Set());
-
-  useEffect(() => {
-    if (!verdict || !currentCaseIdea || !caseId || registeredCaseIds.has(caseId)) {
-      return;
+  const handleSwitchDossier = (deal) => {
+    const targetId = String(deal._id || deal.id || '');
+    if (targetId && typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/dossiers/${encodeURIComponent(targetId)}`);
+      setPathId(targetId);
     }
-
-    const score = verdict?.score ?? 8.0;
-    const scoreNum = parseFloat(score).toFixed(1);
-    const companyName = fullCaseData?.companyName || fullCaseData?.startupName || parseCompanyName(currentCaseIdea);
-    const raise = fullCaseData?.raise || fullCaseData?.targetRaise || parseRaise(currentCaseIdea);
-
-    const newCase = {
-      id: caseId,
-      name: companyName,
-      stage: fullCaseData?.stage || 'Seed / Series A',
-      sector: fullCaseData?.sector || 'Technology & AI',
-      score: scoreNum,
-      raise: raise || 'Not specified',
-      syndicate: 'VerdictGrid AI Research',
-      summary: currentCaseIdea.trim(),
-      consensus: `${Object.values(agentStates).filter((a) => a.status === 'done').length}/4 Agents Validated`,
-      status: verdict?.recommendation?.includes('Pass') ? 'Passed' : 'Active Diligence',
-      badgeColor: verdict?.recommendation?.includes('Pass')
-        ? 'bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/40'
-        : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40',
-      verdict,
-      debatePoints,
-      agentStates,
-      idea: currentCaseIdea,
-      fullCaseData,
-    };
-
-    setCompletedCases((prev) => [newCase, ...prev.filter((c) => c.id !== caseId)]);
-    setRegisteredCaseIds((prev) => new Set([...prev, caseId]));
-    setSelectedDeal(newCase);
-    setProfileRefreshKey((k) => k + 1);
-  }, [verdict, currentCaseIdea, caseId, registeredCaseIds, agentStates, debatePoints, fullCaseData]);
-
-  const handleDeleteDeal = useCallback(async (id) => {
-    const headers = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(`${API_BASE_URL}/api/cases/${id}`, {
-      method: 'DELETE',
-      headers,
-    });
-
-    if (!res.ok && res.status !== 404) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.error || `Failed to delete case (${res.status})`);
-    }
-
-    setCompletedCases((prev) => prev.filter((c) => (c.id || c._id) !== id));
-    setSelectedDeal((prev) => (prev && (prev.id || prev._id) === id ? null : prev));
-    setRegisteredCaseIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-
-    if (caseId === id) {
-      setCaseId(null);
-      setCurrentCaseIdea('');
-      try {
-        localStorage.removeItem(ACTIVE_CASE_ID_KEY);
-        localStorage.removeItem(ACTIVE_CASE_IDEA_KEY);
-      } catch {
-        // ignore
-      }
-    }
-
-    setProfileRefreshKey((k) => k + 1);
-  }, [token, caseId]);
-
-  const handleResetWarRoom = useCallback(() => {
-    setCaseId(null);
-    setCurrentCaseIdea('');
-    setSelectedDeal(null);
-    setFetchError(null);
-    resetState();
-    setWarRoomResetKey((k) => k + 1);
-    try {
-      localStorage.removeItem(ACTIVE_CASE_ID_KEY);
-      localStorage.removeItem(ACTIVE_CASE_IDEA_KEY);
-    } catch {
-      // ignore
-    }
-  }, [resetState]);
-
-  const handleTabChange = (tabId) => {
-    const targetPath = TAB_TO_PATH[tabId] || '/';
-    if (tabId === 'home' || tabId === 'auth') {
-      navigate(targetPath);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    if (!isAuthenticated) {
-      navigate('/auth');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    navigate(targetPath);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setActiveTab('memo');
+    onSelectDeal?.(deal);
   };
 
-  const handleStartAnalysis = async (idea, files = []) => {
-    setLoading(true);
-    setFetchError(null);
-    setCurrentCaseIdea(idea);
-    resetState();
+  const companyName = parseCompanyName(activeDeal);
+  const dealScore = activeDeal?.score || activeDeal?.verdict?.score || 0;
+  const dealSector = activeDeal?.sector || 'Technology & AI';
+  const verdict = activeDeal?.verdict;
+  const debatePoints = activeDeal?.debatePoints || [];
+  const agentStates = activeDeal?.agentStates || {};
 
-    try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+  const radarData = buildRadarData(activeDeal);
+  const scoreNum = parseFloat(dealScore);
+  const scorePercent = Math.min(100, Math.round(scoreNum * 10));
 
-      const response = await fetch(`${API_BASE_URL}/api/cases`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ idea }),
-      });
+  const recommendation = verdict?.recommendation || 'Pending Review';
+  const reasoning = verdict?.reasoning || 'Full analysis pending.';
+  const shortReasoning = getShortVerdict(reasoning);
 
-      if (!response.ok) throw new Error(`Server returned error: ${response.statusText}`);
-      const data = await response.json();
-      setCaseId(data.caseId);
-    } catch (err) {
-      console.error('Failed to initiate case:', err);
-      setFetchError(err.message || `Could not connect to backend server at ${API_BASE_URL}`);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const handlePrint = () => window.print();
 
-  const handleSelectDeal = (deal) => {
-    setSelectedDeal(deal);
-    if (deal?.id) {
-      navigate(`/dossiers/${deal.id}`);
-    } else {
-      navigate('/dossiers');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleViewInDealFlow = () => {
-    navigate('/dealflow');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const pendingCase =
-    caseId && currentCaseIdea && !verdict && !registeredCaseIds.has(caseId)
-      ? {
-          id: caseId,
-          name: fullCaseData?.companyName || fullCaseData?.startupName || parseCompanyName(currentCaseIdea),
-          sector: fullCaseData?.sector || 'Analyzing...',
-          idea: currentCaseIdea,
-          agentStates,
-          agentsDone: Object.values(agentStates || {}).filter((a) => a?.status === 'done').length,
-        }
-      : null;
-
-  const currentAnalysis =
-    verdict && currentCaseIdea
-      ? {
-          id: caseId || 'current',
-          name: fullCaseData?.companyName || fullCaseData?.startupName || parseCompanyName(currentCaseIdea),
-          sector: fullCaseData?.sector || 'Technology & AI',
-          stage: fullCaseData?.stage || 'Seed / Series A',
-          raise: fullCaseData?.raise || fullCaseData?.targetRaise || parseRaise(currentCaseIdea) || 'Not specified',
-          score: verdict?.score ? Number(verdict.score).toFixed(1) : '8.0',
-          verdict,
-          debatePoints,
-          agentStates,
-          idea: currentCaseIdea,
-          fullCaseData,
-        }
-      : null;
-
-  if (isLoading) {
+  if (!activeDeal) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#030712] flex flex-col items-center justify-center text-slate-700 dark:text-slate-300">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-cyan-400 mb-4" />
-        <p className="text-xs font-mono text-slate-500 dark:text-slate-400">Verifying session...</p>
+      <div className="space-y-8 animate-in fade-in duration-200">
+        <div className="border-b border-slate-200 dark:border-white/10 pb-4">
+          <div className="font-telemetry-sm text-[11px] font-bold text-indigo-600 dark:text-cyan-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-indigo-500 dark:bg-cyan-400 animate-pulse"></span> Saved Reports
+          </div>
+          <h2 className="font-headline-lg text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            Investment Dossiers
+          </h2>
+        </div>
+        <div className="flex flex-col items-center justify-center py-20 space-y-5 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-100 to-violet-100 dark:from-indigo-950/60 dark:to-violet-950/40 flex items-center justify-center shadow-inner">
+            <BarChart3 className="w-8 h-8 text-indigo-500 dark:text-violet-400" />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="font-headline-sm text-lg font-bold text-slate-900 dark:text-white">No dossier selected</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm font-sans">
+              Select a deal from your Deal Flow pipeline or run an analysis in the War Room to view its full AI-generated investment dossier.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onGoToDealFlow}
+              className="flex items-center gap-2 px-5 py-2.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white font-bold text-sm rounded-xl shadow-sm hover:bg-slate-50 transition-all cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Deal Flow
+            </button>
+            <button
+              type="button"
+              onClick={onStartNew}
+              className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-cyan-600 text-white font-bold text-sm rounded-xl shadow-md hover:opacity-90 transition-all cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              Analyse a Pitch
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="bg-[#f8fafc] dark:bg-[#030712] text-[#090d16] dark:text-slate-100 font-sans antialiased min-h-screen flex flex-col justify-between selection:bg-indigo-600 dark:selection:bg-cyan-500 selection:text-white dark:selection:text-black relative overflow-x-hidden transition-colors duration-200">
-      <Header
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        isConnected={isConnected}
+    <>
+      <div className="print:hidden space-y-6 sm:space-y-8 animate-in fade-in duration-200">
+        {availableDossiers.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-xs font-telemetry-sm">
+            <span className="text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider text-[10px] shrink-0">
+              Switch Dossier:
+            </span>
+            {availableDossiers.map((deal) => {
+              const dealKey = String(deal._id || deal.id || '');
+              const activeKey = String(activeDeal?._id || activeDeal?.id || '');
+              const isCurrent = (activeKey && activeKey === dealKey) || (!activeKey && activeDeal?.name === deal.name);
+              const labelName = parseCompanyName(deal);
+              return (
+                <button
+                  key={dealKey || deal.name}
+                  type="button"
+                  onClick={() => handleSwitchDossier(deal)}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1.5 ${isCurrent
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-white dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10'
+                    }`}
+                >
+                  <span className="truncate max-w-[130px]">{labelName}</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${isCurrent ? 'bg-indigo-700 text-indigo-100' : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-400'}`}>
+                    {deal.score}/10
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between border-b border-slate-200 dark:border-white/10 pb-4 gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="font-telemetry-sm text-[11px] font-bold text-indigo-600 dark:text-cyan-400 uppercase tracking-wider mb-1 flex items-center gap-2">
+              <button
+                onClick={onGoToDealFlow}
+                className="flex items-center gap-1 hover:text-indigo-800 dark:hover:text-cyan-200 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Deal Flow
+              </button>
+              <span className="text-slate-300 dark:text-white/20">/</span>
+              <span className="w-2 h-2 rounded-full bg-indigo-500 dark:bg-cyan-400 animate-pulse"></span>
+              Full Dossier
+            </div>
+            <h2 className="font-headline-lg text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight break-words">
+              {companyName}
+            </h2>
+            <span className="text-xs font-telemetry-sm text-slate-500 dark:text-slate-400">
+              {dealSector} · {activeDeal?.isDemo ? 'Demo Benchmark Case' : 'Full AI Research Dossier'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {onGoToCompare && (
+              <button
+                type="button"
+                onClick={onGoToCompare}
+                className="px-3.5 py-2 bg-white dark:bg-white/5 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-slate-300 dark:border-white/15 hover:border-indigo-300 rounded-xl text-xs font-bold font-telemetry-sm text-slate-800 dark:text-white flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+              >
+                <Swords className="w-4 h-4 text-indigo-500 dark:text-cyan-400" />
+                <span>Deal Battle</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onStartNew}
+              className="px-4 py-2 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 border border-slate-300 dark:border-white/15 rounded-xl text-xs font-bold font-telemetry-sm text-slate-800 dark:text-white flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4 text-indigo-500" />
+              New Analysis
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="px-4 py-2 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 border border-slate-300 dark:border-white/15 rounded-xl text-xs font-bold font-telemetry-sm text-slate-800 dark:text-white flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+            >
+              <FileDown className="w-4 h-4 text-rose-500" />
+              Export Report
+            </button>
+          </div>
+        </div>
+
+        {/* 2-Column Dossier Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+          {/* Left Column: Conviction Score + Radar */}
+          <div className="lg:col-span-4 space-y-5 min-w-0">
+            <div className="bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="font-telemetry-sm text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                  Conviction Score
+                </span>
+                <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full border ${scoreNum >= 8
+                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/80 border-emerald-200 dark:border-emerald-500/40'
+                  : scoreNum >= 6
+                    ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/80 border-amber-200 dark:border-amber-500/40'
+                    : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/80 border-rose-200 dark:border-rose-500/40'
+                  }`}>
+                  {scoreNum >= 8 ? 'HIGH CONVICTION' : scoreNum >= 6 ? 'MODERATE' : 'CAUTION'}
+                </span>
+              </div>
+
+              <div className="flex items-baseline space-x-2">
+                <span className={`font-headline-lg text-5xl font-black text-transparent bg-clip-text ${scoreNum >= 8
+                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 dark:from-emerald-400 dark:via-teal-400 dark:to-cyan-400'
+                  : scoreNum >= 6
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-500'
+                    : 'bg-gradient-to-r from-rose-500 to-red-500'
+                  }`}>
+                  {scoreNum.toFixed(1)}
+                </span>
+                <span className="font-telemetry-sm text-slate-400 font-bold text-lg">/ 10.0</span>
+              </div>
+
+              <div className="w-full bg-slate-200/80 dark:bg-black/50 h-2.5 rounded-full overflow-hidden p-0.5">
+                <div
+                  className={`h-full rounded-full transition-all duration-700 ${scoreNum >= 8
+                    ? 'bg-gradient-to-r from-cyan-500 via-emerald-500 to-teal-500 shadow-[0_0_8px_#10b981]'
+                    : scoreNum >= 6
+                      ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                      : 'bg-gradient-to-r from-rose-400 to-red-500'
+                    }`}
+                  style={{ width: `${scorePercent}%` }}
+                />
+              </div>
+
+              {/* Clean Radar Chart */}
+              <div className="w-full h-56 pt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <RadarChart cx="50%" cy="50%" outerRadius="68%" data={radarData}>
+                    <PolarGrid stroke={isDark ? '#334155' : '#e2e8f0'} />
+                    <PolarAngleAxis
+                      dataKey="subject"
+                      tick={{ fill: isDark ? '#cbd5e1' : '#475569', fontSize: 10, fontFamily: 'JetBrains Mono' }}
+                    />
+                    <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                    <Radar
+                      name="Conviction"
+                      dataKey="A"
+                      stroke={isDark ? '#38bdf8' : '#2563eb'}
+                      fill={isDark ? '#06b6d4' : '#00f0ff'}
+                      fillOpacity={isDark ? 0.4 : 0.3}
+                    />
+                  </RadarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 dark:border-white/10 grid grid-cols-2 gap-2 text-[11px] font-telemetry-sm text-slate-600 dark:text-slate-300">
+                <div>
+                  <span className="text-slate-400 dark:text-slate-500 block">Agents Validated:</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                    {Object.values(agentStates).filter((a) => a?.status === 'done').length}/4 Complete
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 dark:text-slate-500 block">Verdict:</span>
+                  <span className="font-bold text-cyan-600 dark:text-cyan-400 leading-tight block">
+                    {recommendation}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Trimmed 2-sentence Final Recommendation Card */}
+            <div className="bg-slate-900 dark:bg-black/60 text-slate-100 rounded-2xl p-5 sm:p-6 border border-slate-800 dark:border-white/10 space-y-4 shadow-md backdrop-blur-md">
+              <div className="flex items-center gap-2 text-cyan-400">
+                <Scale className="w-4 h-4" />
+                <h4 className="font-headline-sm text-sm font-bold uppercase tracking-wide">Final Recommendation</h4>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-emerald-400 font-bold text-xs font-telemetry-sm uppercase tracking-wide">{recommendation}</span>
+                <p className="text-slate-300 text-xs leading-relaxed font-sans">{shortReasoning}</p>
+              </div>
+
+              {debatePoints.length > 0 && (
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <span className="text-[10px] font-telemetry-sm font-bold text-slate-400 uppercase tracking-wide">Agent Consensus Points</span>
+                  {debatePoints.slice(0, 2).map((pt, i) => (
+                    <div key={i} className="flex items-start gap-2 text-xs">
+                      {pt.agreement
+                        ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
+                        : <AlertTriangle className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
+                      }
+                      <span className="text-slate-300 leading-relaxed">{pt.topic}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Tabbed Memo & Agent Findings */}
+          <div className="lg:col-span-8 space-y-5 min-w-0">
+            <div className="flex items-center gap-2 border-b border-slate-200 dark:border-white/10 pb-2 overflow-x-auto">
+              {[
+                { key: 'memo', label: 'Investment Memo' },
+                { key: 'agents', label: 'Agent Findings' },
+                { key: 'debate', label: 'Debate & Risks' },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold font-telemetry-sm transition-all cursor-pointer whitespace-nowrap ${activeTab === tab.key
+                    ? 'bg-indigo-50 dark:bg-white/10 text-indigo-700 dark:text-cyan-300 border border-indigo-200 dark:border-cyan-400/30 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {activeTab === 'memo' && (
+              <div className="bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 rounded-2xl p-5 sm:p-8 space-y-6 shadow-sm text-sm text-slate-700 dark:text-slate-300 leading-relaxed font-sans">
+                {activeDeal?.idea && (
+                  <section className="p-4 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 space-y-1.5">
+                    <h4 className="font-telemetry-sm text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-indigo-500 dark:text-cyan-400" />
+                      Original Pitch Submitted
+                    </h4>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                      {activeDeal.idea}
+                    </p>
+                  </section>
+                )}
+
+                <section className="space-y-2">
+                  <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <span className="w-2 h-2 rounded bg-cyan-500"></span>
+1. Executive Investment Thesis
+                  </h4>
+                  <p>
+                    <strong className="text-slate-900 dark:text-white">{companyName}</strong> operates in the <strong className="text-slate-900 dark:text-white">{dealSector}</strong> sector and was analysed by 4 specialist AI agents covering market opportunity, competitive landscape, financial model, and risk profile. The analysis yielded a conviction score of <strong className="text-slate-900 dark:text-white">{scoreNum.toFixed(1)}/10</strong>.
+                  </p>
+                  <p>{reasoning}</p>
+                </section>
+
+                {agentStates.market?.finding?.finding && (
+                  <section className="space-y-2">
+                    <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span className="w-2 h-2 rounded bg-cyan-500"></span>
+2. Market Opportunity
+                    </h4>
+                    <div className="space-y-1.5">
+                      {normalizeNewlines(agentStates.market.finding.finding).split('\n').filter(Boolean).map((line, i) => {
+                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
+                        return (
+                          <p key={i}>
+                            {parts.map((p, j) =>
+                              p.startsWith('**') && p.endsWith('**')
+                                ? <strong key={j} className="text-slate-900 dark:text-white">{p.slice(2, -2)}</strong>
+                                : <span key={j}>{p}</span>
+                            )}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {agentStates.competitor?.finding?.finding && (
+                  <section className="space-y-2">
+                    <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span className="w-2 h-2 rounded bg-violet-500"></span>
+3. Competitive Position & Moat
+                    </h4>
+                    <div className="space-y-1.5">
+                      {normalizeNewlines(agentStates.competitor.finding.finding).split('\n').filter(Boolean).map((line, i) => {
+                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
+                        return (
+                          <p key={i}>
+                            {parts.map((p, j) =>
+                              p.startsWith('**') && p.endsWith('**')
+                                ? <strong key={j} className="text-slate-900 dark:text-white">{p.slice(2, -2)}</strong>
+                                : <span key={j}>{p}</span>
+                            )}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {agentStates.financial?.finding?.finding && (
+                  <section className="space-y-2">
+                    <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span className="w-2 h-2 rounded bg-amber-500"></span>
+4. Financial Model & Runway
+                    </h4>
+                    <div className="space-y-1.5">
+                      {normalizeNewlines(agentStates.financial.finding.finding).split('\n').filter(Boolean).map((line, i) => {
+                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
+                        return (
+                          <p key={i}>
+                            {parts.map((p, j) =>
+                              p.startsWith('**') && p.endsWith('**')
+                                ? <strong key={j} className="text-slate-900 dark:text-white">{p.slice(2, -2)}</strong>
+                                : <span key={j}>{p}</span>
+                            )}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'agents' && (
+              <div className="space-y-4">
+                <AgentFindingPanel
+                  agentState={agentStates.market}
+                  label="📊 Market Analyst — Market Opportunity"
+                  colorClass="border-l-cyan-500"
+                />
+                <AgentFindingPanel
+                  agentState={agentStates.competitor}
+                  label="🔍 Competitor Scout — Competitive Landscape"
+                  colorClass="border-l-violet-500"
+                />
+                <AgentFindingPanel
+                  agentState={agentStates.financial}
+                  label="💰 Financial Modeler — Unit Economics & Runway"
+                  colorClass="border-l-amber-500"
+                />
+                <AgentFindingPanel
+                  agentState={agentStates.risk}
+                  label="🛡️ Risk Assessor — Risk Profile & Red Flags"
+                  colorClass="border-l-emerald-500"
+                />
+                {!Object.values(agentStates).some((a) => a?.finding) && (
+                  <div className="text-center py-10 text-slate-500 dark:text-slate-400 text-sm">
+                    Agent findings will appear here after analysis runs in the War Room.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'debate' && (
+              <div className="space-y-4">
+                {debatePoints.length === 0 && (
+                  <div className="text-center py-10 text-slate-500 dark:text-slate-400 text-sm">
+                    Debate points will appear here after synthesis completes.
+                  </div>
+                )}
+
+                {debatePoints.map((pt, i) => (
+                  <div
+                    key={i}
+                    className={`border-l-4 ${pt.agreement ? 'border-l-emerald-500' : 'border-l-rose-500'} bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 p-5 rounded-r-2xl shadow-sm space-y-3`}
+                  >
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className={`font-telemetry-sm text-xs font-bold uppercase flex items-center gap-1.5 ${pt.agreement ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                        {pt.agreement
+                          ? <CheckCircle2 className="w-4 h-4" />
+                          : <AlertTriangle className="w-4 h-4" />
+                        }
+                        {pt.agreement ? 'Consensus' : 'Tension'}: {pt.topic}
+                      </span>
+                      <span className="text-[10px] font-telemetry-sm font-bold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-200 dark:border-white/10 uppercase">
+                        {(pt.agentsInvolved || []).join(', ')} agents
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed font-sans">{pt.note}</p>
+                  </div>
+                ))}
+
+                {agentStates.risk?.finding?.finding && (
+                  <details className="mt-4 group rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#060b19] overflow-hidden">
+                    <summary className="px-5 py-3.5 cursor-pointer font-telemetry-sm text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider hover:bg-slate-50 dark:hover:bg-white/5 select-none">
+                      View Full Risk Assessor Breakdown
+                    </summary>
+                    <div className="p-4 pt-0">
+                      <AgentFindingPanel
+                        agentState={agentStates.risk}
+                        label="🛡️ Risk Assessor Detailed Findings"
+                        colorClass="border-l-emerald-500"
+                      />
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <PrintableReport
+        companyName={companyName}
+        sector={dealSector}
+        stage={activeDeal?.stage || 'Seed / Series A'}
+        raise={activeDeal?.raise || 'Not specified'}
+        score={dealScore}
+        verdict={verdict}
+        debatePoints={debatePoints}
+        agentStates={agentStates}
+        idea={activeDeal?.idea || ''}
       />
-
-      {activeTab === 'home' ? (
-        <main className="relative z-10 flex-grow w-full">
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <HomeView
-                  onEnterWarRoom={() => handleTabChange('warroom')}
-                  onExploreDossiers={() => {
-                    setSelectedDeal(DEMO_DEAL);
-                    navigate(`/dossiers/${DEMO_DEAL.id}`);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  onOpenAuth={() => handleTabChange('auth')}
-                />
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-      ) : (
-        <main className="relative z-10 flex-grow w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-          <Routes>
-            <Route
-              path="/auth"
-              element={
-                <AuthView
-                  initialMode="signin"
-                  onSuccess={() => {
-                    navigate('/warroom');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                />
-              }
-            />
-
-            <Route
-              path="/warroom"
-              element={
-                <ProtectedRoute isAuthenticated={isAuthenticated}>
-                  <WarRoomView
-                    caseId={caseId}
-                    resetKey={warRoomResetKey}
-                    onResetWarRoom={handleResetWarRoom}
-                    onStartAnalysis={handleStartAnalysis}
-                    loading={loading}
-                    fetchError={fetchError}
-                    socketError={socketError}
-                    agentStates={agentStates}
-                    verdict={verdict}
-                    debatePoints={debatePoints}
-                    currentCaseIdea={currentCaseIdea}
-                    fullCaseData={fullCaseData}
-                    isConnected={isConnected}
-                    onViewInDealFlow={handleViewInDealFlow}
-                  />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/dealflow"
-              element={
-                <ProtectedRoute isAuthenticated={isAuthenticated}>
-                  <DealFlowView
-                    onSelectDeal={handleSelectDeal}
-                    completedCases={completedCases}
-                    onStartNew={() => handleTabChange('warroom')}
-                    onGoToCompare={() => handleTabChange('compare')}
-                    onDeleteDeal={handleDeleteDeal}
-                    pendingCase={pendingCase}
-                  />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/dossiers"
-              element={
-                <ProtectedRoute isAuthenticated={isAuthenticated}>
-                  <DossiersRoute
-                    selectedDeal={selectedDeal}
-                    completedCases={completedCases}
-                    onSelectDeal={setSelectedDeal}
-                    currentAnalysis={currentAnalysis}
-                    onGoToDealFlow={() => handleTabChange('dealflow')}
-                    onGoToCompare={() => handleTabChange('compare')}
-                    onStartNew={() => handleTabChange('warroom')}
-                  />
-                </ProtectedRoute>
-              }
-            />
-
-            {/* Public Sample Demo Dossier — accessible without signing in */}
-            <Route
-              path={`/dossiers/${DEMO_DEAL.id}`}
-              element={
-                <DossiersView
-                  selectedDeal={DEMO_DEAL}
-                  completedCases={isAuthenticated ? completedCases : []}
-                  onSelectDeal={setSelectedDeal}
-                  currentAnalysis={null}
-                  onGoToDealFlow={() => handleTabChange('dealflow')}
-                  onGoToCompare={() => handleTabChange('compare')}
-                  onStartNew={() => handleTabChange('warroom')}
-                />
-              }
-            />
-
-            <Route
-              path="/dossiers/:caseId"
-              element={
-                <ProtectedRoute isAuthenticated={isAuthenticated}>
-                  <DossiersRoute
-                    selectedDeal={selectedDeal}
-                    completedCases={completedCases}
-                    onSelectDeal={setSelectedDeal}
-                    currentAnalysis={currentAnalysis}
-                    onGoToDealFlow={() => handleTabChange('dealflow')}
-                    onGoToCompare={() => handleTabChange('compare')}
-                    onStartNew={() => handleTabChange('warroom')}
-                  />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/compare"
-              element={
-                <ProtectedRoute isAuthenticated={isAuthenticated}>
-                  <CompareView
-                    completedCases={completedCases}
-                    onSelectForDossier={handleSelectDeal}
-                    onStartNew={() => handleTabChange('warroom')}
-                  />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/profile"
-              element={
-                <ProtectedRoute isAuthenticated={isAuthenticated}>
-                  <ProfileView onNavigate={handleTabChange} refreshKey={profileRefreshKey} />
-                </ProtectedRoute>
-              }
-            />
-
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-      )}
-
-      <AuthModal />
-      {(activeTab === 'home' || activeTab === 'profile') && (
-        <Footer onNavigate={handleTabChange} />
-      )}
-    </div>
+    </>
   );
 }
