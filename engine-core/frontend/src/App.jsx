@@ -165,7 +165,7 @@ export default function App() {
     }
   }, [completedCases]);
 
-  // Load existing cases from MongoDB Atlas and normalize findings -> agentStates
+  // Load existing cases from MongoDB Atlas and wrap findings[k] inside agentStates[k].finding
   useEffect(() => {
     if (!isAuthenticated || !token) return;
 
@@ -189,7 +189,7 @@ export default function App() {
                         k,
                         {
                           status: 'done',
-                          ...c.findings[k],
+                          finding: c.findings[k],
                         },
                       ])
                   )
