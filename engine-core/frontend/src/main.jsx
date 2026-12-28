@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { HashRouter } from 'react-router-dom';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
@@ -16,9 +16,9 @@ createRoot(document.getElementById('root')).render(
     <ThemeProvider>
       <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID || 'DISABLED'}>
         <AuthProvider googleEnabled={!!GOOGLE_CLIENT_ID}>
-          <BrowserRouter>
+          <HashRouter>
             <App />
-          </BrowserRouter>
+          </HashRouter>
         </AuthProvider>
       </GoogleOAuthProvider>
     </ThemeProvider>
