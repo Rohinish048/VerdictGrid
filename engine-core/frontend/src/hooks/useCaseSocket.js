@@ -15,6 +15,13 @@ function isRealVerdict(v) {
   return Boolean(v && typeof v === 'object' && (v.score != null || v.recommendation));
 }
 
+function hasRealText(f) {
+  if (!f) return false;
+  if (typeof f === 'string') return f.trim().length > 0;
+  const t = f.finding ?? f.summary ?? f.analysis ?? f.output ?? '';
+  return typeof t === 'string' && t.trim().length > 0;
+}
+
 export function useCaseSocket(caseId) {
   const [isConnected, setIsConnected] = useState(false);
   const [agentStates, setAgentStates] = useState(INITIAL_AGENT_STATES);
@@ -30,8 +37,10 @@ export function useCaseSocket(caseId) {
     caseIdRef.current = caseId;
   }, [caseId]);
 
-  // 1. Connect Socket.IO (used when backend runs persistently, e.g. localhost)
+  // 1. Connect Socket.IO only in local dev (Vercel serverless does not support WebSockets)
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
+
     const socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
     });
@@ -95,7 +104,7 @@ export function useCaseSocket(caseId) {
     };
   }, []);
 
-  // 2. Join room + hydrate from MongoDB + poll every 3s until verdict/error
+  // 2. Join room (dev) + hydrate from MongoDB + poll every 3s until verdict/error
   useEffect(() => {
     if (!caseId) return;
 
@@ -122,13 +131,13 @@ export function useCaseSocket(caseId) {
         const docId = doc._id || doc.id;
         if (docId && docId !== caseId) return false;
 
-        setFullCaseData((prev) => prev || doc);
+        setFullCaseData(doc);
 
         const findings = doc.findings || {};
         setAgentStates((prev) => {
           const next = { ...prev };
           for (const key of ['market', 'competitor', 'financial', 'risk']) {
-            if (findings[key] && !next[key]?.finding) {
+            if (findings[key] && (hasRealText(findings[key]) || !hasRealText(next[key]?.finding))) {
               next[key] = {
                 ...next[key],
                 status: 'done',
@@ -149,7 +158,7 @@ export function useCaseSocket(caseId) {
           return true;
         }
 
-        if (doc.status === 'error') {
+        if (doc.status === 'error' || doc.status === 'failed') {
           setError(doc.error || 'Analysis failed.');
           return true;
         }
