@@ -165,7 +165,7 @@ export default function App() {
     }
   }, [completedCases]);
 
-  // Load existing cases from MongoDB Atlas whenever the user is authenticated
+  // Load existing cases from MongoDB Atlas and normalize findings -> agentStates
   useEffect(() => {
     if (!isAuthenticated || !token) return;
 
@@ -177,12 +177,39 @@ export default function App() {
         if (!data) return;
         const list = Array.isArray(data) ? data : data.cases || [];
         if (list.length > 0) {
-          setCompletedCases(list);
+          const normalized = list.map((c) => {
+            const id = c.id || c._id;
+            const agentStates =
+              c.agentStates ||
+              (c.findings
+                ? Object.fromEntries(
+                    ['market', 'competitor', 'financial', 'risk']
+                      .filter((k) => c.findings[k])
+                      .map((k) => [
+                        k,
+                        {
+                          status: 'done',
+                          ...c.findings[k],
+                        },
+                      ])
+                  )
+                : {});
+            return {
+              ...c,
+              id,
+              name: c.startupName || c.name || parseCompanyName(c.idea),
+              score:
+                c.score ??
+                (c.verdict?.score != null ? Number(c.verdict.score).toFixed(1) : '0.0'),
+              agentStates,
+            };
+          });
+          setCompletedCases(normalized);
         }
       })
       .catch((err) => console.error('Failed to load cases from API:', err));
   }, [isAuthenticated, token]);
-  
+
   const {
     isConnected,
     agentStates,
