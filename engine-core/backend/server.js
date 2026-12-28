@@ -62,15 +62,24 @@ app.get('/health', (req, res) => {
   });
 });
 
+// Ensure MongoDB is connected before handling API requests on Vercel cold starts
+app.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error('MongoDB connection error:', err);
+    res.status(500).json({ error: 'Database connection failed' });
+  }
+});
+
 // API Routes
 app.use('/api/auth', createAuthRouter());
 app.use('/api/cases', createCaseRouter(io));
 
 const PORT = process.env.PORT || 5000;
 
-if (process.env.VERCEL) {
-  connectDB().catch((err) => console.error('MongoDB connection error:', err));
-} else {
+if (!process.env.VERCEL) {
   async function startServer() {
     await connectDB();
     server.listen(PORT, () => {
