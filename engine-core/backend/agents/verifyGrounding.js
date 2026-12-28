@@ -1,3 +1,23 @@
+function coerceFindingToString(value) {
+  if (!value) return '';
+  if (typeof value === 'string') return value.trim();
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === 'string' ? item.trim() : JSON.stringify(item)))
+      .filter(Boolean)
+      .join('\n');
+  }
+  if (typeof value === 'object') {
+    if (typeof value.finding === 'string') return value.finding.trim();
+    if (typeof value.summary === 'string') return value.summary.trim();
+    if (typeof value.analysis === 'string') return value.analysis.trim();
+    return Object.entries(value)
+      .map(([k, v]) => `**${k}:** ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .join('\n');
+  }
+  return String(value).trim();
+}
+
 export function verifyGrounding(agentOutput, validRetrievedIds = [], chunks = []) {
   // Build verified clickable sources directly from real retrieved chunks (Tavily / Chroma)
   const seenUrls = new Set();
@@ -24,35 +44,48 @@ export function verifyGrounding(agentOutput, validRetrievedIds = [], chunks = []
     }
   }
 
-  // Strip leaked internal chunk IDs, normalize literal escaped newlines (\n, \r),
-  // and force newlines before inline bold section headings
+  // Coerce finding text from any shape Groq might return (string, array, nested object, summary/analysis)
+  const rawFinding =
+    agentOutput && typeof agentOutput === 'object'
+      ? coerceFindingToString(
+          agentOutput.finding ?? agentOutput.analysis ?? agentOutput.summary ?? agentOutput.bullets
+        )
+      : '';
+
+  if (!rawFinding) {
+    console.warn('[verifyGrounding] Empty finding returned by model:', JSON.stringify(agentOutput));
+  }
+
+  const cleanedFinding = rawFinding
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '')
+    .replace(/\s*[\(\[]\s*(?:tavily|chunk)_[a-zA-Z0-9_]+\s*[\)\]]/gi, '')
+    .replace(/\s*\]+\]/gi, '')
+    .replace(
+      /\s+(?=\*\*(?:Market Size|Growth Rate|Customer Pain|Market Timing|Bottom Line|Direct Competitors|Key Differentiator|Moat|Incumbent Weakness|Why Customers Switch|Gross Margins|LTV\/CAC Ratio|Runway|Risk Flag|Raise Adequacy|Regulatory Risk|Hardware Supply-Chain Risk|Key-Person Risk|Market Adoption Risk|Financial\s*\/?\s*Cash-Runway Risk)[^*]*:\*\*)/gi,
+      '\n'
+    )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
   const sanitizedOutput =
     agentOutput && typeof agentOutput === 'object'
       ? {
           ...agentOutput,
-          finding:
-            typeof agentOutput.finding === 'string'
-              ? agentOutput.finding
-                  .replace(/\\n/g, '\n')
-                  .replace(/\\r/g, '')
-                  // Strip BOTH (tavily_...) and [tavily_...] / [chunk_...] /
-                  .replace(/\s*[\(\[]\s*(?:tavily|chunk)_[a-zA-Z0-9_]+\s*[\)\]]/gi, '')
-                  .replace(/\s*\]+\]/gi, '')
-                  // Force a newline before inline bold section labels like "**Growth Rate:**"
-                  .replace(
-                    /\s+(?=\*\*(?:Market Size|Growth Rate|Customer Pain|Market Timing|Bottom Line|Direct Competitors|Key Differentiator|Moat|Incumbent Weakness|Why Customers Switch|Gross Margins|LTV\/CAC Ratio|Runway|Risk Flag|Raise Adequacy|Regulatory Risk|Hardware Supply-Chain Risk|Key-Person Risk|Market Adoption Risk|Financial\s*\/?\s*Cash-Runway Risk)[^*]*:\*\*)/gi,
-                    '\n'
-                  )
-                  .replace(/\n{3,}/g, '\n\n')
-                  .trim()
-              : agentOutput.finding,
+          finding: cleanedFinding,
+          verdictTag: agentOutput.verdictTag || 'Cautiously Optimistic',
+          confidence: agentOutput.confidence || 'medium',
         }
-      : agentOutput;
+      : {
+          finding: cleanedFinding,
+          verdictTag: 'Cautiously Optimistic',
+          confidence: 'medium',
+          evidence: [],
+        };
 
-  if (!sanitizedOutput || !Array.isArray(sanitizedOutput.evidence)) {
+  if (!Array.isArray(sanitizedOutput.evidence)) {
     return {
       ...sanitizedOutput,
-      confidence: sanitizedOutput?.confidence || 'medium',
       groundingFailed: true,
       sources,
     };
@@ -65,7 +98,6 @@ export function verifyGrounding(agentOutput, validRetrievedIds = [], chunks = []
     console.warn(`[Grounding Warning] Hallucinated IDs detected: ${ungrounded.join(', ')}`);
     return {
       ...sanitizedOutput,
-      // Keep original confidence intact instead of slamming every agent to 'low' (5.0)
       groundingFailed: true,
       evidence: sanitizedOutput.evidence.filter((id) => validSet.has(id)),
       sources,
