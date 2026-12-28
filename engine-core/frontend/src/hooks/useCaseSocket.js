@@ -30,7 +30,7 @@ export function useCaseSocket(caseId) {
     caseIdRef.current = caseId;
   }, [caseId]);
 
-  // 1. Create ONE persistent socket connection (never disconnects on caseId change)
+  // 1. Connect Socket.IO (used when backend runs persistently, e.g. localhost)
   useEffect(() => {
     const socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
@@ -95,7 +95,7 @@ export function useCaseSocket(caseId) {
     };
   }, []);
 
-  // 2. Join room immediately on the already-open socket + hydrate saved state on F5/mount
+  // 2. Join room + hydrate from MongoDB + poll every 3s until verdict/error
   useEffect(() => {
     if (!caseId) return;
 
@@ -104,25 +104,26 @@ export function useCaseSocket(caseId) {
     }
 
     let cancelled = false;
+    let pollTimer = null;
+
     const hydrateCase = async () => {
       try {
         const token = localStorage.getItem('token');
         const res = await fetch(`${API_BASE_URL}/api/cases/${caseId}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
+          cache: 'no-store',
         });
-        if (!res.ok || cancelled) return;
+        if (!res.ok || cancelled) return false;
 
         const data = await res.json();
         const doc = data.case || data;
-        if (!doc || cancelled) return;
+        if (!doc || cancelled) return false;
 
-        // Guard against stale responses from a previous case
         const docId = doc._id || doc.id;
-        if (docId && docId !== caseId) return;
+        if (docId && docId !== caseId) return false;
 
         setFullCaseData((prev) => prev || doc);
 
-        // Hydrate any agent findings already saved in MongoDB
         const findings = doc.findings || {};
         setAgentStates((prev) => {
           const next = { ...prev };
@@ -145,16 +146,31 @@ export function useCaseSocket(caseId) {
 
         if (isRealVerdict(doc.verdict)) {
           setVerdict((prev) => prev || doc.verdict);
+          return true;
+        }
+
+        if (doc.status === 'error') {
+          setError(doc.error || 'Analysis failed.');
+          return true;
         }
       } catch (err) {
         console.warn('[useCaseSocket] Hydration failed:', err.message);
       }
+      return false;
     };
 
-    hydrateCase();
+    const runPoll = async () => {
+      const done = await hydrateCase();
+      if (!done && !cancelled) {
+        pollTimer = setTimeout(runPoll, 3000);
+      }
+    };
+
+    runPoll();
 
     return () => {
       cancelled = true;
+      if (pollTimer) clearTimeout(pollTimer);
     };
   }, [caseId]);
 

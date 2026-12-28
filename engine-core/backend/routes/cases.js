@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import mammoth from 'mammoth';
 import officeParser from 'officeparser';
+import { waitUntil } from '@vercel/functions';
 import { CaseStore } from '../models/CaseStore.js';
 import { executePitchGraph } from '../graph/pitchvaneGraph.js';
 import jwt from 'jsonwebtoken';
@@ -145,10 +146,14 @@ export function createCaseRouter(io) {
       });
       const caseId = newCase._id.toString();
 
-      // Trigger LangGraph asynchronously
-      executePitchGraph(caseId, idea, io).catch((err) =>
+      // Trigger LangGraph asynchronously; keep alive on Vercel via waitUntil
+      const job = executePitchGraph(caseId, idea, io).catch((err) =>
         console.error(`Async execution failed for case ${caseId}:`, err)
       );
+
+      if (process.env.VERCEL) {
+        waitUntil(job);
+      }
 
       res.status(202).json({ caseId, status: 'pending' });
     } catch (err) {
