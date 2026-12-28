@@ -81,7 +81,7 @@ export async function executePitchGraph(caseId, idea, io) {
     const startTime = Date.now();
     await CaseStore.updateCase(caseId, { status: 'running' });
 
-    // 1. Parallel Agent Execution
+    // 1. Parallel Agent Execution with incremental MongoDB persistence
     const runAgentWithEvents = async (name, runner) => {
       emitToRoom('agent:start', { agent: name });
       const rawFinding = await runner(idea, (step, detail) => {
@@ -99,6 +99,11 @@ export async function executePitchGraph(caseId, idea, io) {
         traceability: sources.length > 0 ? 'verified' : 'unverified',
         groundingFailed: rawFinding?.groundingFailed ?? (normalizedText.length === 0 || sources.length === 0),
       };
+
+      // Save each agent immediately so polling fills cards one-by-one as they finish
+      await CaseStore.updateCase(caseId, {
+        [`findings.${name}`]: finding,
+      }).catch((err) => console.warn(`[Incremental save failed for ${name}]:`, err.message));
 
       emitToRoom('agent:done', { agent: name, finding });
       return finding;

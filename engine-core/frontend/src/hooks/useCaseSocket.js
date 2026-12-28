@@ -104,7 +104,7 @@ export function useCaseSocket(caseId) {
     };
   }, []);
 
-  // 2. Join room (dev) + hydrate from MongoDB + poll every 3s until verdict/error
+  // 2. Join room (dev) + hydrate from MongoDB + poll every 1.5s until verdict/error
   useEffect(() => {
     if (!caseId) return;
 
@@ -134,15 +134,24 @@ export function useCaseSocket(caseId) {
         setFullCaseData(doc);
 
         const findings = doc.findings || {};
+        const isJobRunning = doc.status === 'pending' || doc.status === 'running';
+
         setAgentStates((prev) => {
           const next = { ...prev };
           for (const key of ['market', 'competitor', 'financial', 'risk']) {
-            if (findings[key] && (hasRealText(findings[key]) || !hasRealText(next[key]?.finding))) {
+            if (findings[key] && hasRealText(findings[key])) {
               next[key] = {
                 ...next[key],
                 status: 'done',
                 step: 'Completed',
                 finding: findings[key],
+              };
+            } else if (isJobRunning && next[key]?.status !== 'done') {
+              next[key] = {
+                ...next[key],
+                status: 'running',
+                step: next[key]?.step || 'Analyzing',
+                detail: next[key]?.detail || 'Synthesizing market & diligence data...',
               };
             }
           }
@@ -171,7 +180,7 @@ export function useCaseSocket(caseId) {
     const runPoll = async () => {
       const done = await hydrateCase();
       if (!done && !cancelled) {
-        pollTimer = setTimeout(runPoll, 3000);
+        pollTimer = setTimeout(runPoll, 1500);
       }
     };
 
