@@ -124,26 +124,32 @@ export function AuthModal() {
 
           {/* Google SSO */}
           <div className="flex justify-center w-full">
-            <GoogleLogin
-              onSuccess={(credentialResponse) => {
-                loginWithGoogleCredential(credentialResponse);
-              }}
-              onError={() => {
-                setErrorMessage('Google Authentication failed.');
-              }}
-              shape="pill"
-              theme="filled_black"
-              size="large"
-              text={mode === 'signin' ? 'signin_with' : 'signup_with'}
-              width="100%"
-            />
+            <div
+              className="inline-flex overflow-hidden rounded-full"
+              style={{ colorScheme: 'light' }}
+            >
+              <GoogleLogin
+                onSuccess={(credentialResponse) => {
+                  loginWithGoogleCredential(credentialResponse);
+                }}
+                onError={() => {
+                  setErrorMessage('Google Authentication failed.');
+                }}
+                shape="pill"
+                theme="filled_black"
+                size="large"
+                text={mode === 'signin' ? 'signin_with' : 'signup_with'}
+                width="320"
+              />
+            </div>
           </div>
 
-          <div className="relative flex items-center justify-center">
-            <div className="border-t border-slate-800 w-full"></div>
-            <span className="bg-[#0f172a] px-3 text-[10px] font-mono text-slate-500 uppercase tracking-wider">
+          <div className="relative flex items-center">
+            <div className="flex-grow border-t border-slate-800"></div>
+            <span className="px-3 text-[10px] font-mono text-slate-500 uppercase tracking-wider">
               Or Use JWT Password
             </span>
+            <div className="flex-grow border-t border-slate-800"></div>
           </div>
 
           {/* Errors */}

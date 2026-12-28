@@ -159,26 +159,32 @@ export function AuthGateway() {
           {/* Google Single Sign-On Button */}
           <div className="mb-5 flex flex-col items-center">
             <div className="w-full flex justify-center bg-slate-900/50 p-2 rounded-2xl border border-slate-800/80 hover:border-slate-700 transition-colors">
-              <GoogleLogin
-                onSuccess={(credentialResponse) => {
-                  loginWithGoogleCredential(credentialResponse);
-                }}
-                onError={() => {
-                  setErrorMessage('Google Authentication was cancelled or failed.');
-                }}
-                shape="pill"
-                theme="filled_black"
-                size="large"
-                text={mode === 'signin' ? 'signin_with' : 'signup_with'}
-                width="100%"
-              />
+              <div
+                className="inline-flex overflow-hidden rounded-full"
+                style={{ colorScheme: 'light' }}
+              >
+                <GoogleLogin
+                  onSuccess={(credentialResponse) => {
+                    loginWithGoogleCredential(credentialResponse);
+                  }}
+                  onError={() => {
+                    setErrorMessage('Google Authentication was cancelled or failed.');
+                  }}
+                  shape="pill"
+                  theme="filled_black"
+                  size="large"
+                  text={mode === 'signin' ? 'signin_with' : 'signup_with'}
+                  width="320"
+                />
+              </div>
             </div>
 
-            <div className="relative w-full flex items-center justify-center my-4">
-              <div className="w-full border-t border-slate-800"></div>
-              <span className="bg-[#0f172a] px-3 text-[11px] font-mono text-slate-500 uppercase tracking-wider">
+            <div className="relative w-full flex items-center my-4">
+              <div className="flex-grow border-t border-slate-800"></div>
+              <span className="px-3 text-[11px] font-mono text-slate-500 uppercase tracking-wider">
                 Or Continue With JWT Credentials
               </span>
+              <div className="flex-grow border-t border-slate-800"></div>
             </div>
           </div>
 

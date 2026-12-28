@@ -251,21 +251,27 @@ export function AuthView({ initialMode = 'signin', onSuccess }) {
               {googleEnabled && (
                 <div className="mb-4">
                   <div className="flex justify-center w-full">
-                    <GoogleLogin
-                      onSuccess={handleGoogleSuccess}
-                      onError={() => setErrorMessage('Google Authentication failed. Please check your credentials or network.')}
-                      shape="pill"
-                      theme="outline"
-                      size="large"
-                      text={mode === 'signin' ? 'signin_with' : 'signup_with'}
-                      width="100%"
-                    />
+                    <div
+                      className="inline-flex overflow-hidden rounded-full"
+                      style={{ colorScheme: 'light' }}
+                    >
+                      <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={() => setErrorMessage('Google Authentication failed. Please check your credentials or network.')}
+                        shape="pill"
+                        theme="outline"
+                        size="large"
+                        text={mode === 'signin' ? 'signin_with' : 'signup_with'}
+                        width="320"
+                      />
+                    </div>
                   </div>
-                  <div className="relative flex items-center justify-center my-4">
-                    <div className="border-t border-slate-200 dark:border-white/10 w-full"></div>
-                    <span className="bg-white dark:bg-[#060b19] px-3 text-[10px] font-telemetry-sm font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                  <div className="relative flex items-center my-4">
+                    <div className="flex-grow border-t border-slate-200 dark:border-white/10"></div>
+                    <span className="px-3 text-[10px] font-telemetry-sm font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
                       Or with Email
                     </span>
+                    <div className="flex-grow border-t border-slate-200 dark:border-white/10"></div>
                   </div>
                 </div>
               )}
