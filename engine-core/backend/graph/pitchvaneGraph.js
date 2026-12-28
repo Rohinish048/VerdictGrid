@@ -5,7 +5,19 @@ import { runRiskAssessor } from '../agents/riskAssessor.js';
 import { runSynthesizer } from '../agents/synthesizer.js';
 import { CaseStore } from '../models/CaseStore.js';
 
-function extractSourcesFromFinding(agentName, finding) {
+function resolveFindingText(raw) {
+  if (!raw) return '';
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw.finding === 'string' && raw.finding.trim()) return raw.finding.trim();
+  if (typeof raw.finding?.finding === 'string' && raw.finding.finding.trim()) return raw.finding.finding.trim();
+  if (typeof raw.summary === 'string' && raw.summary.trim()) return raw.summary.trim();
+  if (typeof raw.analysis === 'string' && raw.analysis.trim()) return raw.analysis.trim();
+  if (typeof raw.output === 'string' && raw.output.trim()) return raw.output.trim();
+  if (typeof raw.content === 'string' && raw.content.trim()) return raw.content.trim();
+  return '';
+}
+
+function extractSourcesFromFinding(agentName, finding, findingText) {
   const seen = new Set();
   const sources = [];
 
@@ -43,7 +55,7 @@ function extractSourcesFromFinding(agentName, finding) {
   }
 
   // 2. Markdown links [label](https://...) inside finding text
-  const text = typeof finding?.finding === 'string' ? finding.finding : '';
+  const text = typeof findingText === 'string' ? findingText : '';
   const mdLinkRegex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
   let mdMatch;
   while ((mdMatch = mdLinkRegex.exec(text)) !== null) {
@@ -76,11 +88,16 @@ export async function executePitchGraph(caseId, idea, io) {
         emitToRoom('agent:step', { agent: name, step, detail });
       });
 
-      const sources = extractSourcesFromFinding(name, rawFinding);
+      const normalizedText = resolveFindingText(rawFinding);
+      const sources = extractSourcesFromFinding(name, rawFinding, normalizedText);
       const finding = {
-        ...rawFinding,
+        ...(rawFinding && typeof rawFinding === 'object' ? rawFinding : {}),
+        finding: normalizedText,
+        verdictTag: rawFinding?.verdictTag || 'Neutral',
+        confidence: rawFinding?.confidence || 'medium',
         sources,
         traceability: sources.length > 0 ? 'verified' : 'unverified',
+        groundingFailed: rawFinding?.groundingFailed ?? (normalizedText.length === 0 || sources.length === 0),
       };
 
       emitToRoom('agent:done', { agent: name, finding });

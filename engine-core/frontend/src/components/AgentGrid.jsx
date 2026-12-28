@@ -23,6 +23,19 @@ function getDomainLabel(url = '') {
   }
 }
 
+function getFindingText(finding) {
+  if (!finding) return '';
+  if (typeof finding === 'string') return finding.trim();
+  if (typeof finding.finding === 'string' && finding.finding.trim()) return finding.finding.trim();
+  if (typeof finding.finding?.finding === 'string' && finding.finding.finding.trim()) {
+    return finding.finding.finding.trim();
+  }
+  if (typeof finding.summary === 'string' && finding.summary.trim()) return finding.summary.trim();
+  if (typeof finding.analysis === 'string' && finding.analysis.trim()) return finding.analysis.trim();
+  if (typeof finding.output === 'string' && finding.output.trim()) return finding.output.trim();
+  return '';
+}
+
 export function AgentGrid({ agentStates = {} }) {
   const [selectedAgent, setSelectedAgent] = useState(null);
 
@@ -31,6 +44,7 @@ export function AgentGrid({ agentStates = {} }) {
   const isRunning = activeState?.status === 'running';
   const isDone = activeState?.status === 'done';
   const finding = activeState?.finding;
+  const findingText = getFindingText(finding);
 
   const sources = Array.isArray(finding?.sources)
     ? finding.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))
@@ -208,20 +222,26 @@ export function AgentGrid({ agentStates = {} }) {
 
                   {isDone && finding ? (
                     <div className="space-y-3">
-                      <div className="text-slate-800 dark:text-slate-200 text-xs sm:text-sm leading-relaxed font-sans space-y-2">
-                        {String(finding.finding).replace(/\\n/g, '\n').replace(/\\r/g, '').split('\n').filter(Boolean).map((line, i) => {
-                          const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                          return (
-                            <p key={i}>
-                              {parts.map((part, j) =>
-                                part.startsWith('**') && part.endsWith('**')
-                                  ? <strong key={j} className="text-slate-900 dark:text-white">{part.slice(2, -2)}</strong>
-                                  : <span key={j}>{part}</span>
-                              )}
-                            </p>
-                          );
-                        })}
-                      </div>
+                      {findingText ? (
+                        <div className="text-slate-800 dark:text-slate-200 text-xs sm:text-sm leading-relaxed font-sans space-y-2">
+                          {findingText.replace(/\\n/g, '\n').replace(/\\r/g, '').split('\n').filter(Boolean).map((line, i) => {
+                            const parts = line.split(/(\*\*[^*]+\*\*)/g);
+                            return (
+                              <p key={i}>
+                                {parts.map((part, j) =>
+                                  part.startsWith('**') && part.endsWith('**')
+                                    ? <strong key={j} className="text-slate-900 dark:text-white">{part.slice(2, -2)}</strong>
+                                    : <span key={j}>{part}</span>
+                                )}
+                              </p>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-amber-50/70 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                          Agent returned an empty synthesis text for this run. Check Vercel function logs and confirm LLM/Tavily API keys are set in Vercel Environment Variables.
+                        </div>
+                      )}
                       <div className="p-3 bg-white/80 dark:bg-black/40 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-mono text-slate-700 dark:text-slate-300">
                         <span className="font-bold text-cyan-600 dark:text-cyan-400">Diligence Conclusion:</span> {finding.verdictTag || 'Reviewed.'}
                       </div>
