@@ -55,3 +55,6 @@ uploads/
 **/.wrangler/
 supabase/.branches/
 supabase/.temp/
+
+# Local notes & file indexes
+ENGINE-CORE_FILE_INDEX.md
