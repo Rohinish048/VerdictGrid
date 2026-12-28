@@ -1,3 +1,7 @@
+if (typeof globalThis.DOMMatrix === 'undefined') {
+  globalThis.DOMMatrix = class DOMMatrix {};
+}
+
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
@@ -15,6 +19,7 @@ const server = http.createServer(app);
 const allowedOrigins = [
   'http://localhost:5173',
   'https://pitch-vane.vercel.app',
+  'https://verdictgrid-ai.vercel.app',
 ];
 
 const corsOptions = {

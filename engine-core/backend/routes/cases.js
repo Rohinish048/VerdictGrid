@@ -1,6 +1,5 @@
 import express from 'express';
 import multer from 'multer';
-import { PDFParse } from 'pdf-parse';
 import mammoth from 'mammoth';
 import officeParser from 'officeparser';
 import { CaseStore } from '../models/CaseStore.js';
@@ -34,6 +33,7 @@ async function extractTextFromBuffer(file) {
   const mime = (file.mimetype || '').toLowerCase();
 
   if (name.endsWith('.pdf') || mime === 'application/pdf') {
+    const { PDFParse } = await import('pdf-parse');
     const parser = new PDFParse({ data: file.buffer });
     const data = await parser.getText();
     await parser.destroy();
