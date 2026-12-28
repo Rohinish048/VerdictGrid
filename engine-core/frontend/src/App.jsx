@@ -165,6 +165,24 @@ export default function App() {
     }
   }, [completedCases]);
 
+  // Load existing cases from MongoDB Atlas whenever the user is authenticated
+  useEffect(() => {
+    if (!isAuthenticated || !token) return;
+
+    fetch(`${API_BASE_URL}/api/cases`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const list = Array.isArray(data) ? data : data.cases || [];
+        if (list.length > 0) {
+          setCompletedCases(list);
+        }
+      })
+      .catch((err) => console.error('Failed to load cases from API:', err));
+  }, [isAuthenticated, token]);
+  
   const {
     isConnected,
     agentStates,
