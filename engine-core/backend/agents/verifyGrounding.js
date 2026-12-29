@@ -59,12 +59,21 @@ export function verifyGrounding(agentOutput, validRetrievedIds = [], chunks = []
   const cleanedFinding = rawFinding
     .replace(/\\n/g, '\n')
     .replace(/\\r/g, '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/\s*[\(\[]\s*(?:tavily|chunk)_[a-zA-Z0-9_]+\s*[\)\]]/gi, '')
+    .replace(/\s*【[^】]*】/g, '')
+    .replace(/\s*［\s*］/g, '')
+    .replace(/\s*\[\s*\]/g, '')
+    .replace(/\s*\(\s*\)/g, '')
+    .replace(/\s*\{\s*\}/g, '')
+    .replace(/\s*\[?\d*†[^\s\]】)]*[\]】)]?/g, '')
     .replace(/\s*\]+\]/gi, '')
     .replace(
       /\s+(?=\*\*(?:Market Size|Growth Rate|Customer Pain|Market Timing|Bottom Line|Direct Competitors|Key Differentiator|Moat|Incumbent Weakness|Why Customers Switch|Gross Margins|LTV\/CAC Ratio|Runway|Risk Flag|Raise Adequacy|Regulatory Risk|Hardware Supply-Chain Risk|Key-Person Risk|Market Adoption Risk|Financial\s*\/?\s*Cash-Runway Risk)[^*]*:\*\*)/gi,
       '\n'
     )
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 

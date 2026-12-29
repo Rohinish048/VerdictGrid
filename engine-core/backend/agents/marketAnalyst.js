@@ -5,6 +5,7 @@ import { searchTavilyFallback } from '../rag/tavilyFallback.js';
 import { AGENT_JSON_SCHEMA_INSTRUCTION } from './schema.js';
 import { verifyGrounding } from './verifyGrounding.js';
 import { parsePitchDetails } from './parsePitchDetails.js';
+import { extractExactMetrics } from './metricsHelper.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -17,7 +18,7 @@ export async function runMarketAnalyst(idea, emitStep = () => {}) {
   await sleep(400);
 
   const apiKey = process.env.GROQ_API_KEY;
-  let queries = [`${details.companyName} ${details.sector} market size TAM`, `${details.sector} CAGR growth rate 2024 2025`];
+  let queries = [`${details.companyName} ${details.sector} market size TAM`, `${details.sector} CAGR growth rate 2026`];
 
   if (apiKey && apiKey.trim().length > 10) {
     try {
@@ -48,7 +49,7 @@ export async function runMarketAnalyst(idea, emitStep = () => {}) {
   if (chunks.length === 0 || averageDistance > 0.75) {
     emitStep('fallback', 'Fetching live market data from industry databases...');
     await sleep(600);
-    const webResults = await searchTavilyFallback(`${details.sector} total addressable market size CAGR 2024 2025 report`);
+    const webResults = await searchTavilyFallback(`${details.sector} total addressable market size CAGR 2026 report`);
     chunks = [...chunks, ...webResults];
     retrievedIds = chunks.map((c) => c.id);
   }
@@ -59,7 +60,8 @@ export async function runMarketAnalyst(idea, emitStep = () => {}) {
   if (apiKey && apiKey.trim().length > 10) {
     try {
       const groq = new Groq({ apiKey });
-      const contextStr = chunks.map((c) => `[Source: ${c.id}] ${c.text}`).join('\n\n');
+      const contextStr = chunks.map((c) => c.text).join('\n\n');
+      const verifiedMath = extractExactMetrics(idea);
 
       const reasoningResponse = await createGroqChatCompletion(groq, {
         messages: [
@@ -73,12 +75,13 @@ Write your finding as 4-5 bullet points. Each bullet MUST:
 - Be written in plain English that a non-technical founder can understand immediately
 - Avoid generic phrases like "large market" or "high demand" without numbers
 
+Do NOT quote or estimate valuation multiples — leave valuation math to the Financial Modeler.
 Do NOT use IDs, chunk references, or technical tokens in the text.
 ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
           },
           {
             role: 'user',
-            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\nTarget Raise: ${details.targetRaise}\n\nFounder's Pitch:\n${idea}\n\nResearch Evidence:\n${contextStr}`,
+            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\nTarget Raise: ${details.targetRaise}\n\nFounder's Pitch:\n${idea}${verifiedMath}\n\nResearch Evidence:\n${contextStr}`,
           },
         ],
         response_format: { type: 'json_object' },

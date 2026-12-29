@@ -22,7 +22,7 @@ export async function runRiskAssessor(idea, emitStep = () => {}) {
   if (chunks.length === 0 || averageDistance > 0.75) {
     emitStep('fallback', 'Checking regulatory databases and startup failure mode patterns...');
     await sleep(500);
-    const webResults = await searchTavilyFallback(`${details.sector} startup risks regulatory compliance failure modes 2024`);
+    const webResults = await searchTavilyFallback(`${details.sector} startup risks regulatory compliance failure modes 2026`);
     chunks = [...chunks, ...webResults];
     retrievedIds = chunks.map((c) => c.id);
   }
