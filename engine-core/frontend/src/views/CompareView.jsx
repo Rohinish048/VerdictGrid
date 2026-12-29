@@ -93,13 +93,24 @@ export const DEMO_DEAL = {
 };
 
 function stripTavilyIds(text = '') {
-  return String(text).replace(/\(?\s*tavily_[a-zA-Z0-9_]+\s*\)?/gi, '').trim();
+  return String(text)
+    .replace(/\\n/g, '\n')
+    .replace(/\(?\s*Source:\s*tavily_[^)]+\)?/gi, '')
+    .replace(/\(?\s*tavily_[a-zA-Z0-9_]+\s*\)?/gi, '')
+    .replace(/\s*【[^】]*】/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
+// Handles BOTH string findings and nested { finding: "..." } objects from agentStates
 function getAgentText(agentObj) {
   if (!agentObj) return '';
   if (typeof agentObj === 'string') return stripTavilyIds(agentObj);
   if (typeof agentObj.finding === 'string') return stripTavilyIds(agentObj.finding);
+  if (agentObj.finding && typeof agentObj.finding.finding === 'string') {
+    return stripTavilyIds(agentObj.finding.finding);
+  }
   return '';
 }
 
@@ -110,6 +121,13 @@ function getAgentConfidence(agentObj) {
     return agentObj.finding.confidence.toLowerCase();
   }
   return 'medium';
+}
+
+function extractLabeledLine(text = '', labelRegex) {
+  const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
+  const match = lines.find((l) => labelRegex.test(l));
+  if (!match) return '';
+  return match.replace(labelRegex, '').replace(/^[:\-–—\s]+/, '').trim();
 }
 
 // Normalize a completed analysis case into the comparison shape
@@ -138,33 +156,57 @@ function normalizeDeal(deal) {
   const compText = getAgentText(competitor);
   const finText = getAgentText(financial);
   const riskText = getAgentText(risk);
+  const reasoning = stripTavilyIds(deal.verdict?.reasoning || 'Multi-agent analysis completed.');
+  const ideaText = String(deal.idea || '');
+  const combinedText = `${marketText}\n${finText}\n${reasoning}\n${ideaText}`;
 
-  const tamMatch = marketText.match(/\$[\d.,]+\s*(?:billion|million|bn|m|B|M|trillion|T)/i);
-  const marginMatch = finText.match(/(\d{1,3}(?:\.\d+)?%)\s*(?:gross\s*)?margin/i);
-  const runwayMatch = finText.match(/(\d+(?:\s*-\s*\d+)?)\s*months?\s*(?:of\s*)?runway/i);
+  // Parse sector from pitch if deal.sector is generic/missing
+  const sectorMatch = ideaText.match(/(?:Sector|Industry|Category):\s*([^\n\r]+)/i);
+  const sector = (deal.sector && deal.sector !== 'Technology & AI' && deal.sector !== 'Technology')
+    ? deal.sector
+    : (sectorMatch?.[1]?.trim() || deal.sector || 'Technology');
+
+  // Extract TAM, Gross Margin, Runway from agent findings -> verdict -> pitch
+  const tamMatch = combinedText.match(/\$[\d.,]+\s*(?:billion|million|bn|m|B|M|trillion|T)/i);
+  const marginMatch = combinedText.match(/(\d{1,3}(?:\.\d+)?%)\s*(?:software\s*)?(?:gross\s*)?margin/i);
+  const runwayMatch = combinedText.match(/(\d+(?:\s*-\s*\d+)?)\s*months?\s*(?:of\s*)?(?:cash\s*)?runway/i);
 
   const tam = tamMatch ? tamMatch[0] : 'Not stated';
   const grossMargin = marginMatch ? marginMatch[1] : 'Not stated';
   const runway = runwayMatch ? `${runwayMatch[1]} Months` : 'Not stated';
 
-  const moatSummary = compText
-    ? compText.slice(0, 160) + (compText.length > 160 ? '...' : '')
-    : 'No competitor summary available.';
+  // Prefer the actual "Moat:" line inside Competitor Scout, fallback to first 160 chars
+  const moatLine = extractLabeledLine(compText, /^(?:\*\*)?Moat(?:\*\*)?/i)
+    || extractLabeledLine(compText, /^(?:\*\*)?Key Differentiator(?:\*\*)?/i);
+  const moatSummary = moatLine
+    ? moatLine.slice(0, 170) + (moatLine.length > 170 ? '...' : '')
+    : compText
+      ? compText.slice(0, 170) + (compText.length > 170 ? '...' : '')
+      : 'No competitor summary available.';
 
-  const primaryRisk = riskText
-    ? riskText.slice(0, 160) + (riskText.length > 160 ? '...' : '')
+  // Prefer the top risk line inside Risk Assessor
+  const riskFirstLine = riskText.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  const primaryRisk = riskFirstLine
+    ? riskFirstLine.slice(0, 170) + (riskFirstLine.length > 170 ? '...' : '')
     : 'No risk summary available.';
 
   const rawVerdictRec =
     deal.verdict?.recommendation ||
     (scoreNum >= 7.5 ? 'Invest' : scoreNum >= 6.0 ? 'Invest — Conditional' : scoreNum >= 4.5 ? 'Hold — More Diligence' : 'Pass');
 
+  // Build up to 3 real, quantified IC Arbiter bullets
   const pros = [];
-  if (marketText && getAgentConfidence(market) === 'high') {
-    pros.push(`Market: ${marketText.slice(0, 110)}${marketText.length > 110 ? '...' : ''}`);
+  if (tamMatch) {
+    pros.push(`Target market projected at ${tamMatch[0]}`);
   }
   if (marginMatch) {
-    pros.push(`Gross margin cited at ${marginMatch[1]}`);
+    pros.push(`Gross margin reported at ${marginMatch[1]}${runwayMatch ? ` with ${runwayMatch[1]} months runway` : ''}`);
+  }
+  if (Array.isArray(deal.debatePoints)) {
+    const agreed = deal.debatePoints.filter((p) => p.agreement && p.note);
+    agreed.slice(0, 2).forEach((p) => {
+      if (pros.length < 3) pros.push(`${p.topic}: ${p.note.slice(0, 95)}${p.note.length > 95 ? '...' : ''}`);
+    });
   }
   if (pros.length === 0) {
     pros.push(
@@ -178,13 +220,13 @@ function normalizeDeal(deal) {
     id,
     name: deal.name || deal.startupName || (deal.idea ? deal.idea.slice(0, 40) : 'Analyzed Deal'),
     isDemo: false,
-    sector: deal.sector || 'Technology',
+    sector,
     stage: deal.stage || 'Seed / Series A',
     raise: deal.raise || deal.targetRaise || 'Not specified',
     score: scoreNum,
     verdict: {
       recommendation: rawVerdictRec,
-      reasoning: stripTavilyIds(deal.verdict?.reasoning || 'Multi-agent analysis completed.'),
+      reasoning,
     },
     radar: { market: marketScore, moat: moatScore, economics: finScore, risk: riskScore, conviction: scoreNorm },
     metrics: { tam, grossMargin, runway, payback: 'Not stated', moatSummary, primaryRisk },
@@ -194,7 +236,8 @@ function normalizeDeal(deal) {
 }
 
 function ScoreRing({ score, color }) {
-  const pct = Math.round((score / 10) * 100);
+  const numScore = Number(score || 0);
+  const pct = Math.round((numScore / 10) * 100);
   const r = 22;
   const circ = 2 * Math.PI * r;
   const dash = (pct / 100) * circ;
@@ -210,7 +253,7 @@ function ScoreRing({ score, color }) {
         />
       </svg>
       <span className="absolute text-sm font-black text-slate-900 dark:text-white" style={{ color }}>
-        {score}
+        {numScore.toFixed(1)}
       </span>
     </div>
   );
@@ -296,7 +339,7 @@ export function CompareView({ completedCases = [] }) {
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_40px_1fr] gap-3 items-stretch">
         {/* Slot A */}
         <div
-          onClick={() => window.open(`/dossiers/${dealA.id}`, '_blank', 'noopener,noreferrer')}
+          onClick={() => window.open(`#/dossiers/${dealA.id}`, '_blank', 'noopener,noreferrer')}
           className="h-full flex flex-col bg-white dark:bg-[#060b19] border-2 border-indigo-200 dark:border-cyan-500/40 hover:border-indigo-400 dark:hover:border-cyan-400 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 cursor-pointer transition-colors"
           title={`Open ${dealA.name} Dossier`}
         >
@@ -346,7 +389,7 @@ export function CompareView({ completedCases = [] }) {
 
         {/* Slot B */}
         <div
-          onClick={() => window.open(`/dossiers/${dealB.id}`, '_blank', 'noopener,noreferrer')}
+          onClick={() => window.open(`#/dossiers/${dealB.id}`, '_blank', 'noopener,noreferrer')}
           className="h-full flex flex-col bg-white dark:bg-[#060b19] border-2 border-rose-200 dark:border-rose-500/40 hover:border-rose-400 dark:hover:border-rose-400 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 cursor-pointer transition-colors"
           title={`Open ${dealB.name} Dossier`}
         >
@@ -531,7 +574,7 @@ export function CompareView({ completedCases = [] }) {
 
               <div className="pt-3 border-t border-slate-100 dark:border-white/10 flex flex-col sm:flex-row justify-between gap-2">
                 <a
-                  href={`/dossiers/${dealA.id}`}
+                  href={`#/dossiers/${dealA.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs font-bold text-indigo-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
@@ -539,7 +582,7 @@ export function CompareView({ completedCases = [] }) {
                   Open {dealA.name} Dossier <ExternalLink className="w-3.5 h-3.5" />
                 </a>
                 <a
-                  href={`/dossiers/${dealB.id}`}
+                  href={`#/dossiers/${dealB.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1"
