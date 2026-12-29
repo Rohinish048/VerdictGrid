@@ -2,7 +2,9 @@ import { ChromaClient } from 'chromadb';
 import { loadSeedDocs } from './loadDocs.js';
 import { chunkText } from './chunk.js';
 
-const chroma = new ChromaClient({ path: 'http://localhost:8000' });
+const chroma = new ChromaClient({
+  path: process.env.CHROMA_URL || 'http://localhost:8000',
+});
 
 export async function pushSeedData() {
   console.log('--- Initializing Chroma Vector Store Ingestion ---');
@@ -11,7 +13,7 @@ export async function pushSeedData() {
       name: 'pitchvane_knowledge',
     });
 
-    const docs = loadSeedDocs();
+    const docs = await loadSeedDocs();
     let totalChunks = 0;
 
     for (const doc of docs) {
@@ -49,6 +51,6 @@ export async function pushSeedData() {
 }
 
 // Execute if run directly
-if (process.argv[1].endsWith('pushToChroma.js')) {
+if (process.argv[1]?.endsWith('pushToChroma.js')) {
   pushSeedData();
 }
