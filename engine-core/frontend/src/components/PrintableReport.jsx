@@ -172,8 +172,8 @@ export function PrintableReport({
       </div>
 
       {/* ── PAGE 2+: DETAILED SPECIALIST AGENT FINDINGS ── */}
-      <div className="print-page-break mb-5 space-y-3">
-        <h3 className="print-heading text-[11px] font-mono uppercase font-bold tracking-wider text-slate-900 border-b-2 border-slate-900 pb-1">
+      <div className="print-page-break mb-6 space-y-4">
+        <h3 className="print-heading text-[11px] font-mono uppercase font-bold tracking-wider text-slate-900 border-b-2 border-slate-900 pb-1.5 mb-3">
           2. Autonomous Specialist Due Diligence Findings
         </h3>
 
