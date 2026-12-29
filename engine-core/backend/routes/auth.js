@@ -44,6 +44,9 @@ export function createAuthRouter() {
         user: safeUser,
       });
     } catch (err) {
+      if (err.code === 11000) {
+        return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+      }
       console.error('[Auth] Registration error:', err);
       return res.status(500).json({ error: 'Internal server error during registration.' });
     }
@@ -97,18 +100,18 @@ export function createAuthRouter() {
         return res.status(400).json({ error: 'Google credential token is missing.' });
       }
 
-      // Decode Google JWT payload
+      // Verify Google ID token with Google's tokeninfo endpoint
       let payload = null;
       try {
-        const parts = credential.split('.');
-        if (parts.length === 3) {
-          const base64Url = parts[1];
-          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-          const jsonPayload = Buffer.from(base64, 'base64').toString('utf8');
-          payload = JSON.parse(jsonPayload);
+        const verifyRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+          { signal: AbortSignal.timeout(10000) }
+        );
+        if (verifyRes.ok) {
+          payload = await verifyRes.json();
         }
-      } catch (decodeErr) {
-        console.warn('[Auth] Failed to decode Google token:', decodeErr.message);
+      } catch (verifyErr) {
+        console.warn('[Auth] Failed to verify Google token:', verifyErr.message);
       }
 
       if (!payload || !payload.email) {

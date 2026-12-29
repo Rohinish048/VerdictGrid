@@ -118,8 +118,9 @@ export function createCaseRouter(io) {
       const cases = await CaseStore.findAllCases({ limit: 1000, userId });
       const total = cases.length;
       const done = cases.filter((c) => c.status === 'done').length;
-      const avgScore = done > 0
-        ? (cases.filter((c) => c.verdict?.score != null).reduce((sum, c) => sum + (c.verdict?.score || 0), 0) / Math.max(done, 1)).toFixed(1)
+      const scoredCases = cases.filter((c) => c.status === 'done' && c.verdict?.score != null);
+      const avgScore = scoredCases.length > 0
+        ? (scoredCases.reduce((sum, c) => sum + c.verdict.score, 0) / scoredCases.length).toFixed(1)
         : null;
       res.json({ total, done, avgScore });
     } catch (err) {
@@ -187,6 +188,7 @@ export function createCaseRouter(io) {
         targetRaise: caseItem.targetRaise || null,
         status: caseItem.status,
         findings: caseItem.findings,
+        sources: caseItem.sources || [],
         debatePoints: caseItem.debatePoints,
         verdict: caseItem.verdict,
         metrics: caseItem.metrics,
@@ -209,7 +211,7 @@ export function createCaseRouter(io) {
         return res.status(404).json({ error: 'Case not found' });
       }
 
-      if (userId && existing.userId && existing.userId !== userId) {
+      if (existing.userId && existing.userId !== userId) {
         return res.status(403).json({ error: 'Not authorized to delete this case' });
       }
 
