@@ -88,31 +88,48 @@ function AgentFindingCard({ title, agentName, findingObj }) {
       </div>
 
       <div className="text-[10.5px] text-slate-700 leading-relaxed space-y-1">
-        {findingObj.finding.split('\n').filter(Boolean).map((line, i) => (
-          <p key={i} className="break-inside-avoid">
-            <BoldText text={line} />
-          </p>
-        ))}
-      </div>
+        {(() => {
+          const lines = findingObj.finding.split('\n').filter(Boolean);
+          if (lines.length === 0) return null;
+          const leading = lines.slice(0, -1);
+          const lastLine = lines[lines.length - 1];
 
-      {sources.length > 0 && (
-        <div className="break-inside-avoid mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
-          <span className="text-[9px] font-mono uppercase font-bold text-slate-400 mr-0.5">
-            Sources:
-          </span>
-          {sources.map((src, i) => (
-            <a
-              key={i}
-              href={src.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[9px] font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 no-underline"
-            >
-              [{i + 1}] {formatSourceLabel(src)}
-            </a>
-          ))}
-        </div>
-      )}
+          return (
+            <>
+              {leading.map((line, i) => (
+                <p key={i} className="break-inside-avoid">
+                  <BoldText text={line} />
+                </p>
+              ))}
+
+              {/* Glue the final paragraph to the Sources strip so Sources never orphans alone */}
+              <div className="break-inside-avoid">
+                <p>
+                  <BoldText text={lastLine} />
+                </p>
+                {sources.length > 0 && (
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[9px] font-mono uppercase font-bold text-slate-400 mr-0.5">
+                      Sources:
+                    </span>
+                    {sources.map((src, i) => (
+                      <a
+                        key={i}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[9px] font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 no-underline"
+                      >
+                        [{i + 1}] {formatSourceLabel(src)}
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          );
+        })()}
+      </div>
     </div>
   );
 }
