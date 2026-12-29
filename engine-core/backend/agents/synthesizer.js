@@ -113,7 +113,7 @@ function buildFallbackCardSummary(details, idea = '') {
   const cleanIdea = cleanText(idea);
   const base = `${details.companyName} (${details.stage}, ${details.sector}) is raising ${details.targetRaise || 'TBD'}.`;
   if (!cleanIdea) return base;
-  const remaining = Math.max(0, 320 - base.length - 1);
+  const remaining = Math.max(0, 360 - base.length - 1);
   if (remaining < 40) return base;
   return `${base} ${trimAtSentenceBoundary(cleanIdea, remaining, 40)}`;
 }
@@ -173,7 +173,7 @@ Your task:
   - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
   - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
   - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
-5. Also include a "cardSummary" string inside "verdict": write exactly 2 or 3 crisp, COMPLETE sentences totaling 280–340 characters (~44–54 words) so it naturally fills a Deal Flow card without truncation. Cover the startup's stage, core product, key metrics (ARR/GMV, margin, churn/NDR, or repeat rate), and raise/valuation or primary risk. Every sentence must be grammatically complete and end cleanly with a period. Do not leave unfinished thoughts, filler, or ellipses.
+5. Also include a "cardSummary" string inside "verdict": write exactly 3 crisp, COMPLETE sentences totaling 330–390 characters (~52–60 words) so it naturally fills 4 lines on a Deal Flow card. Cover the startup's stage, core product, key metrics (ARR/GMV, margin, churn/NDR, or repeat rate), and raise/valuation or primary risk. Every sentence must be grammatically complete and end cleanly with a period. Do not leave unfinished thoughts, filler, or ellipses.
 
 The verdict must be written for a sophisticated non-technical investor. Reference actual numbers and named factors from the agent findings. Avoid all generic VC jargon or repetitive phrasing.
 
