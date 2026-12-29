@@ -79,7 +79,7 @@ function DossiersRoute({
     : selectedDeal;
 
   useEffect(() => {
-    if (caseId && matchedDeal && matchedDeal.id !== selectedDeal?.id) {
+    if (caseId && matchedDeal && (matchedDeal.id || matchedDeal._id) !== (selectedDeal?.id || selectedDeal?._id)) {
       onSelectDeal(matchedDeal);
     }
   }, [caseId, matchedDeal, selectedDeal, onSelectDeal]);
@@ -217,6 +217,7 @@ export default function App() {
     verdict,
     fullCaseData,
     error: socketError,
+    startPending,
     resetState,
   } = useCaseSocket(caseId);
 
@@ -330,7 +331,7 @@ export default function App() {
     setLoading(true);
     setFetchError(null);
     setCurrentCaseIdea(idea);
-    resetState();
+    startPending();
 
     try {
       const headers = { 'Content-Type': 'application/json' };
@@ -353,15 +354,16 @@ export default function App() {
     }
   };
 
-  const handleSelectDeal = (deal) => {
+  const handleSelectDeal = useCallback((deal) => {
     setSelectedDeal(deal);
-    if (deal?.id) {
-      navigate(`/dossiers/${deal.id}`);
+    const id = deal?.id || deal?._id;
+    if (id) {
+      navigate(`/dossiers/${id}`);
     } else {
       navigate('/dossiers');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, [navigate]);
 
   const handleViewInDealFlow = () => {
     navigate('/dealflow');
@@ -497,7 +499,7 @@ export default function App() {
                   <DossiersRoute
                     selectedDeal={selectedDeal}
                     completedCases={completedCases}
-                    onSelectDeal={setSelectedDeal}
+                    onSelectDeal={handleSelectDeal}
                     currentAnalysis={currentAnalysis}
                     onGoToDealFlow={() => handleTabChange('dealflow')}
                     onGoToCompare={() => handleTabChange('compare')}
@@ -514,7 +516,7 @@ export default function App() {
                 <DossiersView
                   selectedDeal={DEMO_DEAL}
                   completedCases={isAuthenticated ? completedCases : []}
-                  onSelectDeal={setSelectedDeal}
+                  onSelectDeal={handleSelectDeal}
                   currentAnalysis={null}
                   onGoToDealFlow={() => handleTabChange('dealflow')}
                   onGoToCompare={() => handleTabChange('compare')}
@@ -530,7 +532,7 @@ export default function App() {
                   <DossiersRoute
                     selectedDeal={selectedDeal}
                     completedCases={completedCases}
-                    onSelectDeal={setSelectedDeal}
+                    onSelectDeal={handleSelectDeal}
                     currentAnalysis={currentAnalysis}
                     onGoToDealFlow={() => handleTabChange('dealflow')}
                     onGoToCompare={() => handleTabChange('compare')}

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
 import { useTheme } from '../context/ThemeContext.jsx';
 import {
@@ -72,13 +72,7 @@ function getShortVerdict(text = '') {
   return text;
 }
 
-function readPathId() {
-  if (typeof window === 'undefined') return '';
-  return decodeURIComponent(window.location.pathname.split('/dossiers/')[1] || '').split('/')[0];
-}
-
 function renderRichText(text = '') {
-  // Supports both **bold** and [label](https://...) inline citations
   const tokenRegex = /(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
   const parts = String(text).split(tokenRegex);
 
@@ -179,15 +173,7 @@ export function DossiersView({
   onStartNew,
 }) {
   const [activeTab, setActiveTab] = useState('memo');
-  const [pathId, setPathId] = useState(readPathId);
   const { isDark } = useTheme();
-
-  // Keep pathId synced with browser back/forward navigation
-  useEffect(() => {
-    const handlePopState = () => setPathId(readPathId());
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
 
   const availableDossiers = useMemo(() => {
     const list = Array.isArray(completedCases) ? completedCases : [];
@@ -195,23 +181,12 @@ export function DossiersView({
     return hasDemo ? list : [...list, DEMO_DEAL];
   }, [completedCases]);
 
-  const routeDeal = useMemo(() => {
-    if (!pathId) return null;
-    return availableDossiers.find((d) => String(d._id || d.id) === pathId) || null;
-  }, [availableDossiers, pathId]);
-
   const activeDeal =
-    routeDeal ||
     selectedDeal ||
     currentAnalysis ||
     (completedCases.length > 0 ? completedCases[0] : DEMO_DEAL);
 
   const handleSwitchDossier = (deal) => {
-    const targetId = String(deal._id || deal.id || '');
-    if (targetId && typeof window !== 'undefined') {
-      window.history.pushState({}, '', `/dossiers/${encodeURIComponent(targetId)}`);
-      setPathId(targetId);
-    }
     setActiveTab('memo');
     onSelectDeal?.(deal);
   };
@@ -510,7 +485,7 @@ export function DossiersView({
                 <section className="space-y-2">
                   <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <span className="w-2 h-2 rounded bg-cyan-500"></span>
-1. Executive Investment Thesis
+                    1. Executive Investment Thesis
                   </h4>
                   <p>
                     <strong className="text-slate-900 dark:text-white">{companyName}</strong> operates in the <strong className="text-slate-900 dark:text-white">{dealSector}</strong> sector and was analysed by 4 specialist AI agents covering market opportunity, competitive landscape, financial model, and risk profile. The analysis yielded a conviction score of <strong className="text-slate-900 dark:text-white">{scoreNum.toFixed(1)}/10</strong>.
@@ -522,7 +497,7 @@ export function DossiersView({
                   <section className="space-y-2">
                     <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                       <span className="w-2 h-2 rounded bg-cyan-500"></span>
-2. Market Opportunity
+                      2. Market Opportunity
                     </h4>
                     <div className="space-y-1.5">
                       {normalizeNewlines(agentStates.market.finding.finding).split('\n').filter(Boolean).map((line, i) => {
@@ -545,7 +520,7 @@ export function DossiersView({
                   <section className="space-y-2">
                     <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                       <span className="w-2 h-2 rounded bg-violet-500"></span>
-3. Competitive Position & Moat
+                      3. Competitive Position & Moat
                     </h4>
                     <div className="space-y-1.5">
                       {normalizeNewlines(agentStates.competitor.finding.finding).split('\n').filter(Boolean).map((line, i) => {
@@ -568,7 +543,7 @@ export function DossiersView({
                   <section className="space-y-2">
                     <h4 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                       <span className="w-2 h-2 rounded bg-amber-500"></span>
-4. Financial Model & Runway
+                      4. Financial Model & Runway
                     </h4>
                     <div className="space-y-1.5">
                       {normalizeNewlines(agentStates.financial.finding.finding).split('\n').filter(Boolean).map((line, i) => {
@@ -593,22 +568,22 @@ export function DossiersView({
               <div className="space-y-4">
                 <AgentFindingPanel
                   agentState={agentStates.market}
-                  label="📊 Market Analyst — Market Opportunity"
+                  label="Market Analyst — Market Opportunity"
                   colorClass="border-l-cyan-500"
                 />
                 <AgentFindingPanel
                   agentState={agentStates.competitor}
-                  label="🔍 Competitor Scout — Competitive Landscape"
+                  label="Competitor Scout — Competitive Landscape"
                   colorClass="border-l-violet-500"
                 />
                 <AgentFindingPanel
                   agentState={agentStates.financial}
-                  label="💰 Financial Modeler — Unit Economics & Runway"
+                  label="Financial Modeler — Unit Economics & Runway"
                   colorClass="border-l-amber-500"
                 />
                 <AgentFindingPanel
                   agentState={agentStates.risk}
-                  label="🛡️ Risk Assessor — Risk Profile & Red Flags"
+                  label="Risk Assessor — Risk Profile & Red Flags"
                   colorClass="border-l-emerald-500"
                 />
                 {!Object.values(agentStates).some((a) => a?.finding) && (
@@ -656,7 +631,7 @@ export function DossiersView({
                     <div className="p-4 pt-0">
                       <AgentFindingPanel
                         agentState={agentStates.risk}
-                        label="🛡️ Risk Assessor Detailed Findings"
+                        label="Risk Assessor Detailed Findings"
                         colorClass="border-l-emerald-500"
                       />
                     </div>

@@ -11,6 +11,13 @@ const INITIAL_AGENT_STATES = {
   risk: { status: 'idle', step: '', detail: '', finding: null },
 };
 
+const RUNNING_AGENT_STATES = {
+  market: { status: 'running', step: 'Initializing', detail: 'Sizing market & demand signals...', finding: null },
+  competitor: { status: 'running', step: 'Initializing', detail: 'Mapping competitive landscape...', finding: null },
+  financial: { status: 'running', step: 'Initializing', detail: 'Stress-testing unit economics...', finding: null },
+  risk: { status: 'running', step: 'Initializing', detail: 'Red-teaming regulatory & execution risks...', finding: null },
+};
+
 function isRealVerdict(v) {
   return Boolean(v && typeof v === 'object' && (v.score != null || v.recommendation));
 }
@@ -192,6 +199,14 @@ export function useCaseSocket(caseId) {
     };
   }, [caseId]);
 
+  const startPending = useCallback(() => {
+    setAgentStates(RUNNING_AGENT_STATES);
+    setDebatePoints([]);
+    setVerdict(null);
+    setFullCaseData(null);
+    setError(null);
+  }, []);
+
   const resetState = useCallback(() => {
     setAgentStates(INITIAL_AGENT_STATES);
     setDebatePoints([]);
@@ -207,6 +222,7 @@ export function useCaseSocket(caseId) {
     verdict,
     fullCaseData,
     error,
+    startPending,
     resetState,
   };
 }
