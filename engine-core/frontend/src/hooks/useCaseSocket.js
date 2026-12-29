@@ -40,6 +40,7 @@ export function useCaseSocket(caseId) {
   const socketRef = useRef(null);
   const caseIdRef = useRef(caseId);
   const isDoneRef = useRef(false);
+  const pendingStartRef = useRef(false);
 
   useEffect(() => {
     caseIdRef.current = caseId;
@@ -134,7 +135,19 @@ export function useCaseSocket(caseId) {
   useEffect(() => {
     if (!caseId) return;
 
-    setAgentStates(INITIAL_AGENT_STATES);
+    // If startPending() already set the 4 cards to running right before POST /api/cases
+    // returned this new caseId, preserve RUNNING_AGENT_STATES so the default idle cards
+    // never flash back for a split second.
+    if (pendingStartRef.current) {
+      pendingStartRef.current = false;
+      setAgentStates((prev) => {
+        const anyRunning = Object.values(prev).some((a) => a?.status === 'running' || a?.status === 'done');
+        return anyRunning ? prev : RUNNING_AGENT_STATES;
+      });
+    } else {
+      setAgentStates(INITIAL_AGENT_STATES);
+    }
+
     setDebatePoints([]);
     setVerdict(null);
     setFullCaseData(null);
@@ -240,6 +253,7 @@ export function useCaseSocket(caseId) {
   }, [caseId]);
 
   const startPending = useCallback(() => {
+    pendingStartRef.current = true;
     isDoneRef.current = false;
     setAgentStates(RUNNING_AGENT_STATES);
     setDebatePoints([]);
@@ -249,6 +263,7 @@ export function useCaseSocket(caseId) {
   }, []);
 
   const resetState = useCallback(() => {
+    pendingStartRef.current = false;
     isDoneRef.current = false;
     setAgentStates(INITIAL_AGENT_STATES);
     setDebatePoints([]);
