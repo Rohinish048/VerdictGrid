@@ -7,7 +7,7 @@ import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { connectDB } from './config/db.js';
+import { connectDB, getDBStatus } from './config/db.js';
 import { createCaseRouter } from './routes/cases.js';
 import { createAuthRouter } from './routes/auth.js';
 
@@ -36,17 +36,18 @@ const corsOptions = {
 const io = new Server(server, {
   cors: {
     origin: allowedOrigins,
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     credentials: true,
   },
 });
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // Socket.io Room Subscription
 io.on('connection', (socket) => {
   socket.on('join:case', (caseId) => {
+    if (!caseId) return;
     socket.join(caseId);
     console.log(`[Socket] ${socket.id} joined case room: ${caseId}`);
   });
@@ -58,6 +59,7 @@ app.get('/health', (req, res) => {
     status: 'ok',
     service: 'VerdictGrid Multi-Agent Backend',
     version: '2.4.0',
+    dbConnected: getDBStatus(),
     timestamp: new Date(),
   });
 });
@@ -65,7 +67,9 @@ app.get('/health', (req, res) => {
 // Ensure MongoDB is connected before handling API requests on Vercel cold starts
 app.use(async (req, res, next) => {
   try {
-    await connectDB();
+    if (!getDBStatus()) {
+      await connectDB();
+    }
     next();
   } catch (err) {
     console.error('MongoDB connection error:', err);
