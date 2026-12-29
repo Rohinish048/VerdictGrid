@@ -168,7 +168,7 @@ Your task:
    - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
    - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
    - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
-5. Also include a "cardSummary" string inside "verdict" (2 complete sentences, strictly 220–260 characters, ~35–42 words): a punchy Deal Flow card teaser pulling out the startup's stage, core product, key numbers (MRR/ARR, users, margin, or churn), and raise/valuation. End cleanly with a period. No filler, no ellipsis.
+5. Also include a "cardSummary" string inside "verdict" (2 complete sentences, strictly 265–305 characters, ~42–48 words): a punchy Deal Flow card teaser pulling out the startup's stage, core product, key numbers (MRR/ARR, users, margin, or churn), and raise/valuation. End cleanly with a period. No filler, no ellipsis.
 
 The verdict must be written for a sophisticated non-technical investor. Reference actual numbers and named factors from the agent findings. Avoid all generic VC jargon or repetitive phrasing.
 
@@ -209,7 +209,7 @@ ${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
       // Sanitize and keep cardSummary complete at a true sentence boundary
       if (result.verdict) {
         if (typeof result.verdict.cardSummary === 'string' && result.verdict.cardSummary.trim()) {
-          result.verdict.cardSummary = trimAtSentenceBoundary(cleanText(result.verdict.cardSummary), 300, 180);
+          result.verdict.cardSummary = trimAtSentenceBoundary(cleanText(result.verdict.cardSummary), 320, 220);
         } else {
           result.verdict.cardSummary = buildFallbackCardSummary(details, idea);
         }
