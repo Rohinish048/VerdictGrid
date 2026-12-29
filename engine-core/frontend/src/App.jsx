@@ -98,7 +98,8 @@ function DossiersRoute({
 }
 
 export default function App() {
-  const { isAuthenticated, isLoading, token } = useAuth();
+  const { isAuthenticated, isLoading, token, user } = useAuth();
+  const currentUserId = user?._id || user?.id || null;
   useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -224,8 +225,20 @@ export default function App() {
     startPending,
     resetState,
   } = useCaseSocket(caseId);
+  
 
   const [registeredCaseIds, setRegisteredCaseIds] = useState(() => new Set());
+
+  // Wipe War Room socket state, active case, and registered IDs on logout / account switch
+  useEffect(() => {
+    setCaseId(null);
+    setCurrentCaseIdea('');
+    setSelectedDeal(null);
+    setFetchError(null);
+    setRegisteredCaseIds(new Set());
+    resetState();
+    setWarRoomResetKey((k) => k + 1);
+  }, [isAuthenticated, currentUserId, resetState]);
 
   useEffect(() => {
     if (!verdict || !currentCaseIdea || !caseId || registeredCaseIds.has(caseId)) {
@@ -461,6 +474,7 @@ export default function App() {
               element={
                 <ProtectedRoute isAuthenticated={isAuthenticated}>
                   <WarRoomView
+                    key={currentUserId || 'anon'}
                     caseId={caseId}
                     resetKey={warRoomResetKey}
                     onResetWarRoom={handleResetWarRoom}
