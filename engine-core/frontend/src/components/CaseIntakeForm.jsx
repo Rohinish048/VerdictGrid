@@ -91,36 +91,31 @@ export function CaseIntakeForm({ onSubmit, loading, caseId, resetKey }) {
   const [fileError, setFileError] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
-  const [isLaunched, setIsLaunched] = useState(() => {
-  if (caseId) return true;
-  try {
-    const saved = localStorage.getItem(MESSAGES_STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      return (
-        Array.isArray(parsed) &&
-        parsed.some((m) =>
-          typeof m.text === 'string' &&
-          m.text.includes('Launching 4-agent diligence pipeline')
-        )
-      );
+const [isLaunched, setIsLaunched] = useState(() => {
+    try {
+      const saved = localStorage.getItem(MESSAGES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return (
+          Array.isArray(parsed) &&
+          parsed.some(
+            (m) =>
+              typeof m.text === 'string' &&
+              m.text.includes('Launching 4-agent diligence pipeline')
+          )
+        );
+      }
+    } catch {
+      // ignore storage errors
     }
-  } catch {
-    // ignore storage errors
-  }
-  return false;
-});
+    return false;
+  });
 
   const chatContainerRef = useRef(null);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
   const launchBtnRef = useRef(null);
   const lastResetKeyRef = useRef(resetKey);
-
-  // Sync launched lock if a caseId is passed in from parent
-  useEffect(() => {
-    if (caseId) setIsLaunched(true);
-  }, [caseId]);
 
   const hasFile = files.length > 0;
   const hasText = inputVal.trim().length > 0;
