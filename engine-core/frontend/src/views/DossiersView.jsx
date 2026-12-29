@@ -15,6 +15,18 @@ const normalizeNewlines = (str = '') =>
     .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
     .replace(/\btavily_\d+_\d+\b/gi, '');
 
+function formatSourceLabel(src) {
+  const raw = String(src?.label || src?.title || src?.url || '').trim();
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      return new URL(raw).hostname.replace(/^www\./, '');
+    } catch {
+      return raw.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+    }
+  }
+  return raw;
+}
+
 function buildRadarData(selectedDeal) {
   if (!selectedDeal?.agentStates) {
     return [
@@ -158,7 +170,7 @@ function AgentFindingPanel({ agentState, label, colorClass }) {
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-telemetry-sm bg-slate-50 dark:bg-white/5 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-600 dark:text-slate-300 hover:text-cyan-700 dark:hover:text-cyan-300 border border-slate-200 dark:border-white/10 transition-colors"
             >
               <span className="font-bold text-cyan-600 dark:text-cyan-400">[{idx + 1}]</span>
-              <span className="truncate max-w-[140px]">{src.label}</span>
+              <span className="truncate max-w-[140px]">{formatSourceLabel(src)}</span>
             </a>
           ))}
         </div>
