@@ -45,8 +45,8 @@ function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
 
 /**
  * Computes final score strictly from the 4 explicit sub-scores (1.0-9.5)
- * using fixed weights so different startups naturally separate while
- * identical inputs at temperature: 0 stay consistent.
+ * using fixed weights so elite SaaS scores 8.2-9.0, mixed/trap deals
+ * land 5.5-6.9, and broken unit economics drop to 2.0-4.0.
  */
 function computeWeightedScore(subScores, findings = {}) {
   const clamp = (n) => Math.max(1.0, Math.min(9.5, Number(n) || 5.5));
@@ -59,9 +59,9 @@ function computeWeightedScore(subScores, findings = {}) {
 
     const raw =
       market * 0.25 +
-      moat * 0.20 +
-      unitEconomics * 0.30 +
-      riskSafety * 0.25;
+      moat * 0.22 +
+      unitEconomics * 0.35 +
+      riskSafety * 0.18;
 
     return Math.round(Math.max(1.0, Math.min(9.5, raw)) * 10) / 10;
   }
@@ -69,11 +69,11 @@ function computeWeightedScore(subScores, findings = {}) {
   // Fallback only if LLM omitted subScores
   const weightedKeys = [
     { key: 'market', weight: 0.25 },
-    { key: 'competitor', weight: 0.20 },
-    { key: 'financial', weight: 0.30 },
-    { key: 'risk', weight: 0.25 },
+    { key: 'competitor', weight: 0.22 },
+    { key: 'financial', weight: 0.35 },
+    { key: 'risk', weight: 0.18 },
   ];
-  const confScores = { high: 8.0, medium: 6.5, low: 4.8 };
+  const confScores = { high: 8.4, medium: 6.5, low: 4.5 };
   let total = 0;
   let totalWeight = 0;
 
@@ -137,21 +137,32 @@ Agent Research Findings:
 Your task:
 1. Identify 1-2 CONSENSUS points where multiple agents agree (e.g., "All 3 agents flag strong market timing")
 2. Identify 1 TENSION point where agents have conflicting views (e.g., "Financial Modeler sees margin compression risk while Market Analyst sees pricing power")
-3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings (do NOT cluster everything around 7.0):
-  - "market": TAM size, growth rate, urgency of pain.
-  - "moat": differentiation, switching costs, incumbent advantage.
-  - "unitEconomics": gross margin, LTV/CAC, churn, runway, and valuation multiple.
-  - "riskSafety": lower risk = higher score (10 = very safe, 3 = severe regulatory/execution risk).
-  Calibration rubric:
-  - 8.5–9.5: Exceptional — category-leading margins (>80%), <12 mo payback, clear moat, low regulatory risk.
-  - 7.0–8.4: Solid — strong core metrics, manageable valuation/risk, 1–2 clear conditions to verify.
-  - 5.0–6.9: Mixed / Early — missing key metrics, steep valuation (>20x ARR), or heavy execution/regulatory risk.
-  - 1.0–4.9: Weak — broken unit economics, no differentiation, or severe red flags.
+3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings. DO NOT artificially hedge or cluster strong companies around 7.0:
+   - "market" (TAM size, growth rate, urgency of pain):
+     * 8.5–9.5: Large/expanding market ($1B+ or >12% CAGR), urgent hair-on-fire buyer pain.
+     * 7.0–8.4: Solid addressable market with steady growth.
+     * 5.0–6.9: Niche, slow-growing, or unverified market.
+     * 1.0–4.9: Shrinking or oversaturated commodity market.
+   - "moat" (differentiation, switching costs, incumbent advantage):
+     * 8.5–9.5: Deep workflow lock-in, proprietary integrations/data, clear edge over incumbents.
+     * 7.0–8.4: Meaningful differentiation and switching costs.
+     * 5.0–6.9: Moderate differentiation; easily replicated features.
+     * 1.0–4.9: No moat; competing head-on with heavily funded giants on price/coupons.
+   - "unitEconomics" (gross margin, LTV/CAC, NDR, churn, payback, runway):
+     * 8.5–9.5: Elite — >=80% gross margin, <12 mo payback, LTV/CAC >=4.5x, NDR >=115% or <1% monthly churn, >=18 mo runway.
+     * 7.0–8.4: Strong — 70–79% margin, 12–18 mo payback, healthy growth/runway.
+     * 5.0–6.9: Mixed — missing key metrics, steep valuation (>25x ARR), or misleading payback math.
+     * 1.0–4.9: Broken — negative margins, heavy burn, <6 mo runway, or terrible retention.
+   - "riskSafety" (higher score = safer; standard sector risks are NOT fatal):
+     * 8.0–9.0: Only normal, manageable startup risks (incumbent competition, standard API/compliance work, typical scaling risk).
+     * 6.5–7.9: Notable but solvable risks requiring routine diligence.
+     * 4.5–6.4: Serious red flags (high customer concentration >50%, active compliance violation, misleading deck math).
+     * 1.0–4.4: Existential risk (imminent insolvency / <4 mo runway, unviable regulatory ban).
 4. Write a final VERDICT with a clear recommendation and a concise 4-sentence reasoning paragraph (strictly 650–800 characters total, ~100–125 words) following this flow:
-  - Sentence 1: Core thesis, market context, and traction.
-  - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
-  - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
-  - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
+   - Sentence 1: Core thesis, market context, and traction.
+   - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
+   - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
+   - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
 5. Also include a "cardSummary" string inside "verdict" (2 complete sentences, strictly 220–260 characters, ~35–42 words): a punchy Deal Flow card teaser pulling out the startup's stage, core product, key numbers (MRR/ARR, users, margin, or churn), and raise/valuation. End cleanly with a period. No filler, no ellipsis.
 
 The verdict must be written for a sophisticated non-technical investor. Reference actual numbers and named factors from the agent findings. Avoid all generic VC jargon or repetitive phrasing.
@@ -164,7 +175,7 @@ ${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
           {
             role: 'system',
             content:
-              'You are the Managing Partner of a top Venture Capital firm. Synthesize the 4 agent findings into a decisive, specific, plain-English investment verdict. Reference actual data points from the agents. Be direct — investors need clarity, not hedge words.',
+              'You are the Managing Partner of a top Venture Capital firm. Synthesize the 4 agent findings into a decisive, specific, plain-English investment verdict. Use the full 1.0–9.5 scoring range faithfully: reward genuinely top-quartile SaaS metrics with 8.5+ sub-scores and penalize broken economics or severe traps harshly.',
           },
           { role: 'user', content: prompt },
         ],
