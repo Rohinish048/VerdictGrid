@@ -117,7 +117,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm 14mm 16mm 14mm;
+    margin: 14mm 14mm 16mm 14mm !important;
   }
 
   html,
@@ -155,18 +155,29 @@
     box-shadow: none !important;
     border: none !important;
     box-sizing: border-box !important;
-    padding: 6mm 8mm !important;
+    padding: 0 2mm !important;
   }
 
+  /* Manual page breaks only */
   .print-page-break {
     break-before: page !important;
     page-break-before: always !important;
-    padding-top: 8mm !important;
+    margin-top: 0 !important;
+    padding-top: 0 !important;
   }
 
-  .print-heading {
+  /* Never orphan a heading at the bottom of a page */
+  h1, h2, h3, h4, h5, .print-heading, .print-card-header {
     break-after: avoid !important;
     page-break-after: avoid !important;
+  }
+
+  /* Prevent 1-2 lonely lines from stranding at the top or bottom of a page */
+  p, li, tr {
+    orphans: 3 !important;
+    widows: 3 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .break-inside-avoid {
