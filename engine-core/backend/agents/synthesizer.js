@@ -24,7 +24,8 @@ function cleanText(str = '') {
 }
 
 /**
- * Trims text cleanly at a true sentence boundary (ignoring decimals like $3.2M, 1.4%, or ₹6.5 Cr).
+ * Trims text strictly at a true sentence boundary (ignoring decimals like $3.2M, 1.4%, or ₹6.5 Cr).
+ * Never slices mid-sentence or fabricates a period after a dangling word.
  */
 function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
@@ -38,15 +39,19 @@ function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
     return sliced.slice(0, lastMatch.index + 1).trim();
   }
 
-  const lastSpace = sliced.lastIndexOf(' ');
-  const fallback = lastSpace >= minLen ? sliced.slice(0, lastSpace) : sliced;
-  return `${fallback.replace(/[,;:\s]+$/, '')}.`;
+  // If no sentence boundary exists in [minLen, maxLen], finish the current sentence instead of chopping mid-sentence
+  const rest = clean.slice(maxLen);
+  const nextMatch = rest.match(/(?<!\d)[.!?](?=\s|$)|(?<=\d)[.!?](?!\d)(?=\s|$)/);
+  if (nextMatch && nextMatch.index != null) {
+    return clean.slice(0, maxLen + nextMatch.index + 1).trim();
+  }
+
+  return clean;
 }
 
 /**
  * Computes final score strictly from the 4 explicit sub-scores (1.0-9.5)
- * using fixed weights so elite SaaS scores 8.2-9.0, mixed/trap deals
- * land 5.5-6.9, and broken unit economics drop to 2.0-4.0.
+ * using a non-compensatory Weighted Generalized Power Mean (p = -3).
  */
 function computeWeightedScore(subScores, findings = {}) {
   const clamp = (n) => Math.max(1.0, Math.min(9.5, Number(n) || 5.5));
@@ -108,7 +113,7 @@ function buildFallbackCardSummary(details, idea = '') {
   const cleanIdea = cleanText(idea);
   const base = `${details.companyName} (${details.stage}, ${details.sector}) is raising ${details.targetRaise || 'TBD'}.`;
   if (!cleanIdea) return base;
-  const remaining = Math.max(0, 290 - base.length - 1);
+  const remaining = Math.max(0, 320 - base.length - 1);
   if (remaining < 40) return base;
   return `${base} ${trimAtSentenceBoundary(cleanIdea, remaining, 40)}`;
 }
@@ -143,32 +148,32 @@ Your task:
 1. Identify 1-2 CONSENSUS points where multiple agents agree (e.g., "All 3 agents flag strong market timing")
 2. Identify 1 TENSION point where agents have conflicting views (e.g., "Financial Modeler sees margin compression risk while Market Analyst sees pricing power")
 3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings. DO NOT artificially hedge or cluster strong companies around 7.0:
-   - "market" (TAM size, growth rate, urgency of pain):
-     * 8.5–9.5: Large/expanding market ($1B+ or >12% CAGR), urgent hair-on-fire buyer pain.
-     * 7.0–8.4: Solid addressable market with steady growth.
-     * 5.0–6.9: Niche, slow-growing, or unverified market.
-     * 1.0–4.9: Shrinking or oversaturated commodity market.
-   - "moat" (differentiation, switching costs, incumbent advantage):
-     * 8.5–9.5: Deep workflow lock-in, proprietary integrations/data, clear edge over incumbents.
-     * 7.0–8.4: Meaningful differentiation and switching costs.
-     * 5.0–6.9: Moderate differentiation; easily replicated features.
-     * 1.0–4.9: No moat; competing head-on with heavily funded giants on price/coupons.
-   - "unitEconomics" (gross margin, LTV/CAC, NDR, churn, payback, runway):
-     * 8.5–9.5: Elite — >=80% gross margin, <12 mo payback, LTV/CAC >=4.5x, NDR >=115% or <1% monthly churn, >=18 mo runway.
-     * 7.0–8.4: Strong — 70–79% margin, 12–18 mo payback, healthy growth/runway.
-     * 5.0–6.9: Mixed — missing key metrics, steep valuation (>25x ARR), or misleading payback math.
-     * 1.0–4.9: Broken — negative margins, heavy burn, <6 mo runway, or terrible retention.
-   - "riskSafety" (higher score = safer; standard sector risks are NOT fatal):
-     * 8.0–9.0: Only normal, manageable startup risks (incumbent competition, standard API/compliance work, typical scaling risk).
-     * 6.5–7.9: Notable but solvable risks requiring routine diligence.
-     * 4.5–6.4: Serious red flags (high customer concentration >50%, active compliance violation, misleading deck math).
-     * 1.0–4.4: Existential risk (imminent insolvency / <4 mo runway, unviable regulatory ban).
+  - "market" (TAM size, growth rate, urgency of pain):
+    - 8.5–9.5: Large/expanding market ($1B+ or >12% CAGR), urgent hair-on-fire buyer pain.
+    - 7.0–8.4: Solid addressable market with steady growth.
+    - 5.0–6.9: Niche, slow-growing, or unverified market.
+    - 1.0–4.9: Shrinking or oversaturated commodity market.
+  - "moat" (differentiation, switching costs, incumbent advantage):
+    - 8.5–9.5: Deep workflow lock-in, proprietary integrations/data, clear edge over incumbents.
+    - 7.0–8.4: Meaningful differentiation and switching costs.
+    - 5.0–6.9: Moderate differentiation; easily replicated features.
+    - 1.0–4.9: No moat; competing head-on with heavily funded giants on price/coupons.
+  - "unitEconomics" (gross margin, LTV/CAC, NDR, churn, payback, runway):
+    - 8.5–9.5: Elite — >=80% gross margin, <12 mo payback, LTV/CAC >=4.5x, NDR >=115% or <1% monthly churn, >=18 mo runway.
+    - 7.0–8.4: Strong — 70–79% margin, 12–18 mo payback, healthy growth/runway.
+    - 5.0–6.9: Mixed — missing key metrics, steep valuation (>25x ARR), or misleading payback math.
+    - 1.0–4.9: Broken — negative margins, heavy burn, <6 mo runway, or terrible retention.
+  - "riskSafety" (higher score = safer; standard sector risks are NOT fatal):
+    - 8.0–9.0: Only normal, manageable startup risks (incumbent competition, standard API/compliance work, typical scaling risk).
+    - 6.5–7.9: Notable but solvable risks requiring routine diligence.
+    - 4.5–6.4: Serious red flags (high customer concentration >50%, active compliance violation, misleading deck math).
+    - 1.0–4.4: Existential risk (imminent insolvency / <4 mo runway, unviable regulatory ban).
 4. Write a final VERDICT with a clear recommendation and a concise 4-sentence reasoning paragraph (strictly 650–800 characters total, ~100–125 words) following this flow:
-   - Sentence 1: Core thesis, market context, and traction.
-   - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
-   - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
-   - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
-5. Also include a "cardSummary" string inside "verdict" (2 complete sentences, strictly 265–305 characters, ~42–48 words): a punchy Deal Flow card teaser pulling out the startup's stage, core product, key numbers (MRR/ARR, users, margin, or churn), and raise/valuation. End cleanly with a period. No filler, no ellipsis.
+  - Sentence 1: Core thesis, market context, and traction.
+  - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
+  - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
+  - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
+5. Also include a "cardSummary" string inside "verdict": write exactly 2 or 3 crisp, COMPLETE sentences totaling 280–340 characters (~44–54 words) so it naturally fills a Deal Flow card without truncation. Cover the startup's stage, core product, key metrics (ARR/GMV, margin, churn/NDR, or repeat rate), and raise/valuation or primary risk. Every sentence must be grammatically complete and end cleanly with a period. Do not leave unfinished thoughts, filler, or ellipses.
 
 The verdict must be written for a sophisticated non-technical investor. Reference actual numbers and named factors from the agent findings. Avoid all generic VC jargon or repetitive phrasing.
 
@@ -198,18 +203,18 @@ ${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
         result.verdict.recommendation = getRecommendationForScore(result.verdict.score);
       }
 
-      // Sanitize and hard-trim reasoning at true sentence boundary
+      // Sanitize reasoning cleanly without mid-sentence truncation
       if (result.verdict?.reasoning) {
         result.verdict.reasoning = cleanText(result.verdict.reasoning);
-        if (result.verdict.reasoning.length > 820) {
-          result.verdict.reasoning = trimAtSentenceBoundary(result.verdict.reasoning, 820, 400);
+        if (result.verdict.reasoning.length > 880) {
+          result.verdict.reasoning = trimAtSentenceBoundary(result.verdict.reasoning, 880, 400);
         }
       }
 
-      // Sanitize and keep cardSummary complete at a true sentence boundary
+      // Never truncate LLM-generated cardSummary — sanitize only so sentences remain intact
       if (result.verdict) {
         if (typeof result.verdict.cardSummary === 'string' && result.verdict.cardSummary.trim()) {
-          result.verdict.cardSummary = trimAtSentenceBoundary(cleanText(result.verdict.cardSummary), 320, 220);
+          result.verdict.cardSummary = cleanText(result.verdict.cardSummary);
         } else {
           result.verdict.cardSummary = buildFallbackCardSummary(details, idea);
         }
