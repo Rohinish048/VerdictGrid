@@ -89,7 +89,7 @@ function getShortVerdict(text = '') {
 }
 
 function renderRichText(text = '') {
-  const tokenRegex = /(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  const tokenRegex = /(\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
   const parts = String(text).split(tokenRegex);
 
   return parts.map((part, j) => {
@@ -98,6 +98,13 @@ function renderRichText(text = '') {
         <strong key={j} className="text-slate-900 dark:text-white">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={j} className="italic text-slate-900 dark:text-slate-100 font-medium">
+          {part.slice(1, -1)}
+        </em>
       );
     }
     const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
@@ -516,18 +523,9 @@ export function DossiersView({
                       2. Market Opportunity
                     </h4>
                     <div className="space-y-1.5">
-                      {normalizeNewlines(agentStates.market.finding.finding).split('\n').filter(Boolean).map((line, i) => {
-                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                        return (
-                          <p key={i}>
-                            {parts.map((p, j) =>
-                              p.startsWith('**') && p.endsWith('**')
-                                ? <strong key={j} className="text-slate-900 dark:text-white">{p.slice(2, -2)}</strong>
-                                : <span key={j}>{p}</span>
-                            )}
-                          </p>
-                        );
-                      })}
+                      {normalizeNewlines(agentStates.market.finding.finding).split('\n').filter(Boolean).map((line, i) => (
+                        <p key={i}>{renderRichText(line)}</p>
+                      ))}
                     </div>
                   </section>
                 )}
@@ -539,18 +537,9 @@ export function DossiersView({
                       3. Competitive Position & Moat
                     </h4>
                     <div className="space-y-1.5">
-                      {normalizeNewlines(agentStates.competitor.finding.finding).split('\n').filter(Boolean).map((line, i) => {
-                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                        return (
-                          <p key={i}>
-                            {parts.map((p, j) =>
-                              p.startsWith('**') && p.endsWith('**')
-                                ? <strong key={j} className="text-slate-900 dark:text-white">{p.slice(2, -2)}</strong>
-                                : <span key={j}>{p}</span>
-                            )}
-                          </p>
-                        );
-                      })}
+                      {normalizeNewlines(agentStates.competitor.finding.finding).split('\n').filter(Boolean).map((line, i) => (
+                        <p key={i}>{renderRichText(line)}</p>
+                      ))}
                     </div>
                   </section>
                 )}
@@ -562,18 +551,9 @@ export function DossiersView({
                       4. Financial Model & Runway
                     </h4>
                     <div className="space-y-1.5">
-                      {normalizeNewlines(agentStates.financial.finding.finding).split('\n').filter(Boolean).map((line, i) => {
-                        const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                        return (
-                          <p key={i}>
-                            {parts.map((p, j) =>
-                              p.startsWith('**') && p.endsWith('**')
-                                ? <strong key={j} className="text-slate-900 dark:text-white">{p.slice(2, -2)}</strong>
-                                : <span key={j}>{p}</span>
-                            )}
-                          </p>
-                        );
-                      })}
+                      {normalizeNewlines(agentStates.financial.finding.finding).split('\n').filter(Boolean).map((line, i) => (
+                        <p key={i}>{renderRichText(line)}</p>
+                      ))}
                     </div>
                   </section>
                 )}

@@ -23,17 +23,51 @@ function getDomainLabel(url = '') {
   }
 }
 
+function formatSourceLabel(src) {
+  const raw = String(src?.label || src?.title || src?.url || '').trim();
+  if (/^https?:\/\//i.test(raw)) {
+    return getDomainLabel(raw) || raw.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+  }
+  return raw;
+}
+
 function getFindingText(finding) {
   if (!finding) return '';
-  if (typeof finding === 'string') return finding.trim();
-  if (typeof finding.finding === 'string' && finding.finding.trim()) return finding.finding.trim();
-  if (typeof finding.finding?.finding === 'string' && finding.finding.finding.trim()) {
-    return finding.finding.finding.trim();
-  }
-  if (typeof finding.summary === 'string' && finding.summary.trim()) return finding.summary.trim();
-  if (typeof finding.analysis === 'string' && finding.analysis.trim()) return finding.analysis.trim();
-  if (typeof finding.output === 'string' && finding.output.trim()) return finding.output.trim();
-  return '';
+  let raw = '';
+  if (typeof finding === 'string') raw = finding.trim();
+  else if (typeof finding.finding === 'string' && finding.finding.trim()) raw = finding.finding.trim();
+  else if (typeof finding.finding?.finding === 'string' && finding.finding.finding.trim()) {
+    raw = finding.finding.finding.trim();
+  } else if (typeof finding.summary === 'string' && finding.summary.trim()) raw = finding.summary.trim();
+  else if (typeof finding.analysis === 'string' && finding.analysis.trim()) raw = finding.analysis.trim();
+  else if (typeof finding.output === 'string' && finding.output.trim()) raw = finding.output.trim();
+
+  return raw
+    .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
+    .replace(/\btavily_\d+_\d+\b/gi, '');
+}
+
+function renderInlineMarkdown(text = '') {
+  const tokenRegex = /(\*\*[^*]+\*\*|\*[^*\n]+\*)/g;
+  const parts = String(text).split(tokenRegex);
+
+  return parts.map((part, j) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={j} className="text-slate-900 dark:text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={j} className="italic text-slate-900 dark:text-slate-100 font-medium">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <span key={j}>{part}</span>;
+  });
 }
 
 export function AgentGrid({ agentStates = {} }) {
@@ -224,18 +258,9 @@ export function AgentGrid({ agentStates = {} }) {
                     <div className="space-y-3">
                       {findingText ? (
                         <div className="text-slate-800 dark:text-slate-200 text-xs sm:text-sm leading-relaxed font-sans space-y-2">
-                          {findingText.replace(/\\n/g, '\n').replace(/\\r/g, '').split('\n').filter(Boolean).map((line, i) => {
-                            const parts = line.split(/(\*\*[^*]+\*\*)/g);
-                            return (
-                              <p key={i}>
-                                {parts.map((part, j) =>
-                                  part.startsWith('**') && part.endsWith('**')
-                                    ? <strong key={j} className="text-slate-900 dark:text-white">{part.slice(2, -2)}</strong>
-                                    : <span key={j}>{part}</span>
-                                )}
-                              </p>
-                            );
-                          })}
+                          {findingText.replace(/\\n/g, '\n').replace(/\\r/g, '').split('\n').filter(Boolean).map((line, i) => (
+                            <p key={i}>{renderInlineMarkdown(line)}</p>
+                          ))}
                         </div>
                       ) : (
                         <div className="p-3 bg-amber-50/70 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
@@ -260,7 +285,6 @@ export function AgentGrid({ agentStates = {} }) {
                   ) : null}
                 </div>
 
-                {/* Only show static evaluation dimension previews when idle (prevents contradicting real live numbers) */}
                 {!isDone && !finding && (
                   <div className="space-y-2 sm:space-y-2.5">
                     <h4 className="text-xs font-bold font-telemetry-sm text-slate-700 dark:text-slate-300 uppercase tracking-wider">
@@ -304,6 +328,7 @@ export function AgentGrid({ agentStates = {} }) {
                     {sources.length > 0
                       ? sources.map((src, idx) => {
                         const domain = getDomainLabel(src.url);
+                        const label = formatSourceLabel(src);
                         return (
                           <a
                             key={src.id || `${src.url}-${idx}`}
@@ -318,9 +343,9 @@ export function AgentGrid({ agentStates = {} }) {
                               </span>
                               <div className="min-w-0">
                                 <div className="font-mono text-[10px] sm:text-[11px] font-semibold truncate group-hover:text-cyan-700 dark:group-hover:text-cyan-300 transition-colors">
-                                  {src.label || domain || src.url}
+                                  {label || domain || src.url}
                                 </div>
-                                {domain && src.label && src.label !== domain && (
+                                {domain && label && label !== domain && (
                                   <div className="font-mono text-[9px] text-slate-400 truncate">
                                     {domain}
                                   </div>
