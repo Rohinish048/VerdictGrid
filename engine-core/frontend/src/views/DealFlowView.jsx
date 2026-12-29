@@ -329,9 +329,11 @@ export function DealFlowView({
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-500 dark:text-cyan-400 shrink-0" />
               </div>
 
-              <p className="flex-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed min-h-[4.5rem]">
-                {pendingCase.idea}
-              </p>
+              <div className="flex-1 min-h-[4.875rem]">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {pendingCase.idea}
+                </p>
+              </div>
 
               <div className="flex items-center gap-2 pt-1">
                 {['market', 'competitor', 'financial', 'risk'].map((key) => {
@@ -395,10 +397,12 @@ export function DealFlowView({
                   </div>
                 </div>
 
-                {/* Uniform Card Summary (displays complete sentences without ellipsis truncation) */}
-                <p className="flex-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line min-h-[4.5rem]">
-                  {deal.verdict?.cardSummary || deal.idea || deal.summary}
-                </p>
+                {/* 4-line floor, grows naturally on narrower tabs while keeping row cards equal height */}
+                <div className="flex-1 min-h-[4.875rem]">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {deal.verdict?.cardSummary || deal.idea || deal.summary}
+                  </p>
+                </div>
 
                 {/* Agent Quick Stats */}
                 <div className="flex items-center gap-2 pt-1">
