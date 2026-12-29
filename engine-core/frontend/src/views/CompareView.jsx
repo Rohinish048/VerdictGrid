@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect } from 'react';
 import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from 'recharts';
 import { useTheme } from '../context/ThemeContext.jsx';
+import { downloadComparePdf } from '../components/ComparePdfDocument.jsx';
 import {
   Swords, Trophy, CheckCircle2, AlertTriangle,
-  Sparkles, ChevronDown, ExternalLink
+  Sparkles, ChevronDown, ExternalLink, Download
 } from 'lucide-react';
 
 const COMPARE_STORAGE_KEY_A = 'verdictgrid_compare_deal_a';
@@ -322,17 +323,32 @@ export function CompareView({ completedCases = [] }) {
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Page Header */}
-      <div className="flex flex-col gap-1 border-b border-slate-200 dark:border-white/10 pb-4">
-        <div className="flex items-center gap-2 text-[11px] font-bold text-indigo-600 dark:text-cyan-400 uppercase tracking-wider">
-          <Swords className="w-3.5 h-3.5" />
-          <span>Investment Committee Head-to-Head</span>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-4">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2 text-[11px] font-bold text-indigo-600 dark:text-cyan-400 uppercase tracking-wider">
+            <Swords className="w-3.5 h-3.5" />
+            <span>Investment Committee Head-to-Head</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            Deal Battle & Comparator
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            Compare any two deals head-to-head. Selections stay saved across tab switches.
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-          Deal Battle & Comparator
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-          Compare any two deals head-to-head. Selections stay saved across tab switches.
-        </p>
+
+        {comparing && (
+          <button
+            type="button"
+            onClick={() =>
+              downloadComparePdf({ dealA, dealB, allocA, allocB, winner, isATie })
+            }
+            className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-white/10 hover:bg-slate-50 dark:hover:bg-white/15 border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white text-xs font-bold rounded-xl shadow-sm transition-all cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export Comparison PDF
+          </button>
+        )}
       </div>
 
       {/* Contender Cards */}
