@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import {
   TrendingUp, Timer, FileText, Users, Radar, Lock, Sparkles,
   LogIn, UserPlus, ArrowRight, Eye, EyeOff, Key, Mail, Building,
-  Briefcase, AlertCircle, CheckCircle2, User,
+  Briefcase, AlertCircle, CheckCircle2, User, Loader2,
 } from 'lucide-react';
 
 const STATS = [
@@ -43,6 +43,7 @@ export function AuthView({ initialMode = 'signin', onSuccess }) {
   const { user, isAuthenticated, login, register, loginWithGoogleCredential, logout, googleEnabled } = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -113,9 +114,11 @@ export function AuthView({ initialMode = 'signin', onSuccess }) {
 
   const handleGoogleSuccess = async (credentialResponse) => {
     setLoading(true);
+    setGoogleLoading(true);
     setErrorMessage('');
     const result = await loginWithGoogleCredential(credentialResponse);
     setLoading(false);
+    setGoogleLoading(false);
     if (result.success) {
       setSuccessMessage('Google authentication verified! Entering workspace...');
       if (onSuccess) setTimeout(() => onSuccess(), 600);
@@ -251,20 +254,27 @@ export function AuthView({ initialMode = 'signin', onSuccess }) {
               {googleEnabled && (
                 <div className="mb-4">
                   <div className="flex justify-center w-full">
-                    <div
-                      className="inline-flex overflow-hidden rounded-full"
-                      style={{ colorScheme: 'light' }}
-                    >
-                      <GoogleLogin
-                        onSuccess={handleGoogleSuccess}
-                        onError={() => setErrorMessage('Google Authentication failed. Please check your credentials or network.')}
-                        shape="pill"
-                        theme="outline"
-                        size="large"
-                        text={mode === 'signin' ? 'signin_with' : 'signup_with'}
-                        width="320"
-                      />
-                    </div>
+                    {googleLoading ? (
+                      <div className="inline-flex items-center justify-center gap-2.5 w-[320px] h-[40px] rounded-full bg-slate-100 dark:bg-white/10 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-xs font-bold font-telemetry-sm">
+                        <Loader2 className="w-4 h-4 animate-spin text-indigo-600 dark:text-cyan-400" />
+                        <span>Signing in with Google...</span>
+                      </div>
+                    ) : (
+                      <div
+                        className="inline-flex overflow-hidden rounded-full"
+                        style={{ colorScheme: 'light' }}
+                      >
+                        <GoogleLogin
+                          onSuccess={handleGoogleSuccess}
+                          onError={() => setErrorMessage('Google Authentication failed. Please check your credentials or network.')}
+                          shape="pill"
+                          theme="outline"
+                          size="large"
+                          text={mode === 'signin' ? 'signin_with' : 'signup_with'}
+                          width="320"
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="relative flex items-center my-4">
                     <div className="flex-grow border-t border-slate-200 dark:border-white/10"></div>
@@ -423,8 +433,17 @@ export function AuthView({ initialMode = 'signin', onSuccess }) {
                   disabled={loading}
                   className="w-full bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-600 hover:from-cyan-500 hover:via-sky-500 hover:to-indigo-500 text-white font-bold text-[13px] py-4 rounded-2xl transition-all tracking-wide uppercase cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-md hover:shadow-lg mt-3"
                 >
-                  <span>{mode === 'signin' ? 'Sign In to Workspace' : 'Create Syndicate Account'}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  {loading && !googleLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{mode === 'signin' ? 'Signing In...' : 'Creating Account...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{mode === 'signin' ? 'Sign In to Workspace' : 'Create Syndicate Account'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
                 </button>
               </form>
             </div>

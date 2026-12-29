@@ -1,7 +1,10 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import { OAuth2Client } from 'google-auth-library';
 import { UserStore } from '../models/UserStore.js';
 import { generateToken, authenticateToken } from '../middleware/auth.js';
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || undefined);
 
 function sanitizeUser(user) {
   if (!user) return null;
@@ -115,15 +118,13 @@ export function createAuthRouter() {
 
       let payload = null;
       try {
-        const verifyRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
-          { signal: AbortSignal.timeout(10000) }
-        );
-        if (verifyRes.ok) {
-          payload = await verifyRes.json();
-        }
+        const ticket = await googleClient.verifyIdToken({
+          idToken: credential,
+          audience: process.env.GOOGLE_CLIENT_ID || undefined,
+        });
+        payload = ticket.getPayload();
       } catch (verifyErr) {
-        console.warn('[Auth] Failed to verify Google token:', verifyErr.message);
+        console.warn('[Auth] Failed to verify Google token locally:', verifyErr.message);
       }
 
       if (!payload || !payload.email) {
