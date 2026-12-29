@@ -6,6 +6,7 @@ import {
   ArrowLeft, PlusCircle, BarChart3, Swords, FileText
 } from 'lucide-react';
 import { PrintableReport } from '../components/PrintableReport.jsx';
+import { downloadDossierPdf } from '../components/DossierPdfDocument.jsx';
 import { DEMO_DEAL } from './CompareView.jsx';
 
 const normalizeNewlines = (str = '') =>
@@ -299,7 +300,19 @@ export function DossiersView({
   const reasoning = verdict?.reasoning || 'Full analysis pending.';
   const shortReasoning = getShortVerdict(reasoning);
 
-  const handlePrint = () => window.print();
+  const handlePrint = () => {
+  downloadDossierPdf({
+    companyName,
+    sector: dealSector,
+    stage: activeDeal?.stage || 'Seed / Series A',
+    raise: activeDeal?.raise || 'Not specified',
+    score: dealScore,
+    verdict,
+    debatePoints,
+    agentStates,
+    idea: activeDeal?.idea || '',
+  });
+};
 
   if (!activeDeal) {
     return (

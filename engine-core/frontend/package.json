@@ -12,6 +12,7 @@
   "dependencies": {
     "@paper-design/shaders-react": "^0.0.81",
     "@react-oauth/google": "^0.13.5",
+    "@react-pdf/renderer": "^4.9.2",
     "clsx": "^2.1.1",
     "framer-motion": "^13.4.0",
     "lucide-react": "^1.41.0",

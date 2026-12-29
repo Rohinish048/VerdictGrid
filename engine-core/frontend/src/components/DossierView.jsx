@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { TelemetryModal } from './TelemetryModal.jsx';
 import { FileDown, Code2, CheckCircle2, AlertTriangle, Quote, ExternalLink, ShieldCheck } from 'lucide-react';
 import { PrintableReport } from './PrintableReport.jsx';
+import { downloadDossierPdf } from './DossierPdfDocument.jsx';
 
 function parseCaseInfo(rawText = '') {
   if (!rawText || typeof rawText !== 'string') {
@@ -112,7 +113,19 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
 
   const sources = Array.isArray(fullCaseData?.sources) ? fullCaseData.sources : [];
 
-  const handleExportPDF = () => window.print();
+  const handleExportPDF = () => {
+  downloadDossierPdf({
+    companyName: meta.companyName,
+    sector: meta.sector,
+    stage: meta.stage,
+    raise: meta.targetRaise,
+    score: displayScore || '8.0',
+    verdict,
+    debatePoints,
+    agentStates: fullCaseData?.agentStates || {},
+    idea: rawIdea,
+  });
+};
 
   if (!verdict) return null;
 
