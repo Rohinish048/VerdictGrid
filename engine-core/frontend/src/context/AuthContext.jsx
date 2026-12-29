@@ -6,6 +6,22 @@ const AuthContext = createContext(null);
 const TOKEN_KEY = 'verdictgrid_auth_token';
 const USER_KEY = 'verdictgrid_auth_user';
 
+const USER_SCOPED_STORAGE_KEYS = [
+  'verdictgrid_completed_cases',
+  'verdictgrid_active_case_id',
+  'verdictgrid_active_case_idea',
+  'verdictgrid_compare_deal_a',
+  'verdictgrid_compare_deal_b',
+];
+
+function clearUserScopedCache() {
+  try {
+    USER_SCOPED_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function readCachedUser() {
   try {
     const saved = localStorage.getItem(USER_KEY);
@@ -29,6 +45,14 @@ export function AuthProvider({ children, googleEnabled = false }) {
 
   // Synchronize state with localStorage
   const setSession = (newToken, newUser) => {
+    const prevUserId = user?._id || user?.id || null;
+    const nextUserId = newUser?._id || newUser?.id || null;
+
+    // Clear previous account's cached deals whenever logging out or switching users
+    if (!newToken || !newUser || (prevUserId && nextUserId && prevUserId !== nextUserId)) {
+      clearUserScopedCache();
+    }
+
     setToken(newToken);
     setUser(newUser);
     if (newToken) {
