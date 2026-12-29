@@ -57,8 +57,10 @@ export function WarRoomView({
           {/* Telemetry Status Badges */}
           <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0 font-telemetry-sm text-[11px]">
             <div className="px-3 py-1.5 rounded-full bg-white/10 border border-white/10 flex items-center gap-2 backdrop-blur-md">
-              <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
-              <span className="text-slate-200">Socket: {isConnected ? 'Streaming' : 'Connecting'}</span>
+              <span className={`w-2 h-2 rounded-full ${isAnalyzing || loading ? 'bg-cyan-400 animate-pulse' : 'bg-emerald-400'}`}></span>
+              <span className="text-slate-200">
+                Pipeline: {isAnalyzing || loading ? 'Running' : 'Ready'}
+              </span>
             </div>
             <div className="px-3 py-1.5 rounded-full bg-white/10 border border-white/10 flex items-center gap-2 backdrop-blur-md">
               <span className="w-2 h-2 rounded-full bg-cyan-400"></span>

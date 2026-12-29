@@ -839,7 +839,7 @@ export function CaseIntakeForm({ onSubmit, loading, caseId, resetKey }) {
                   <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-white/10 font-mono text-[9px] sm:text-[10px]">
                     Enter
                   </kbd>{' '}
-                  or click <strong>Launch</strong> to run the 4-agent memo.
+                  or click <strong>Launch</strong> to run the 4-agent memo · Either type a summary or upload a deck
                 </>
               )}
             </span>
