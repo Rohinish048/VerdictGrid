@@ -1,6 +1,8 @@
 import { ChromaClient } from 'chromadb';
 
-const chroma = new ChromaClient({ path: 'http://localhost:8000' });
+const chroma = new ChromaClient({
+  path: process.env.CHROMA_URL || 'http://localhost:8000',
+});
 
 export async function retrieveChunks(query, category, topK = 3) {
   try {
@@ -11,19 +13,24 @@ export async function retrieveChunks(query, category, topK = 3) {
       where: category ? { category: { $eq: category } } : undefined,
     });
 
-    if (!results || !results.documents || results.documents[0].length === 0) {
+    const docs = results?.documents?.[0];
+    if (!Array.isArray(docs) || docs.length === 0) {
       return { chunks: [], averageDistance: 1.0 };
     }
 
-    const chunks = results.documents[0].map((doc, idx) => ({
-      id: results.ids[0][idx],
+    const ids = results?.ids?.[0] || [];
+    const metas = results?.metadatas?.[0] || [];
+    const dists = results?.distances?.[0] || [];
+
+    const chunks = docs.map((doc, idx) => ({
+      id: ids[idx] ?? `chunk_${idx}`,
       text: doc,
-      metadata: results.metadatas[0][idx],
-      distance: results.distances ? results.distances[0][idx] : 0.5,
+      metadata: metas[idx] ?? {},
+      distance: typeof dists[idx] === 'number' ? dists[idx] : 0.5,
     }));
 
     const avgDist =
-      chunks.reduce((acc, c) => acc + (c.distance || 0.5), 0) / (chunks.length || 1);
+      chunks.reduce((acc, c) => acc + (c.distance ?? 0.5), 0) / chunks.length;
 
     return { chunks, averageDistance: avgDist };
   } catch (error) {
