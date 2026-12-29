@@ -101,6 +101,7 @@ export function WarRoomView({
         debatePoints={debatePoints}
         currentCaseIdea={currentCaseIdea}
         fullCaseData={fullCaseData}
+        agentStates={agentStates}
       />
 
       {/* Post-Analysis CTAs */}

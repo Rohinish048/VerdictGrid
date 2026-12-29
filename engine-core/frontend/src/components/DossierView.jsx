@@ -100,7 +100,7 @@ function BoldText({ text = '' }) {
   );
 }
 
-export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullCaseData }) {
+export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullCaseData, agentStates }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const rawIdea = currentCaseIdea || fullCaseData?.idea || '';
@@ -114,18 +114,18 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
   const sources = Array.isArray(fullCaseData?.sources) ? fullCaseData.sources : [];
 
   const handleExportPDF = () => {
-  downloadDossierPdf({
-    companyName: meta.companyName,
-    sector: meta.sector,
-    stage: meta.stage,
-    raise: meta.targetRaise,
-    score: displayScore || '8.0',
-    verdict,
-    debatePoints,
-    agentStates: fullCaseData?.agentStates || {},
-    idea: rawIdea,
-  });
-};
+    downloadDossierPdf({
+      companyName: meta.companyName,
+      sector: meta.sector,
+      stage: meta.stage,
+      raise: meta.targetRaise,
+      score: displayScore || '8.0',
+      verdict,
+      debatePoints,
+      agentStates: agentStates || fullCaseData?.agentStates || {},
+      idea: rawIdea,
+    });
+  };
 
   if (!verdict) return null;
 
@@ -389,7 +389,7 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
         score={displayScore || '8.0'}
         verdict={verdict}
         debatePoints={debatePoints}
-        agentStates={fullCaseData?.agentStates || {}}
+        agentStates={agentStates || fullCaseData?.agentStates || {}}
         idea={rawIdea}
       />
     </>
