@@ -135,6 +135,8 @@
     min-height: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
+    font-synthesis: none !important;
+    text-rendering: geometricPrecision !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

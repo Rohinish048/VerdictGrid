@@ -31,14 +31,13 @@ function BoldText({ text = '' }) {
   );
 }
 
-// Extract clean domain label for compact citation badges
+// Extract clean domain label to match the War Room cards & live dossier 1:1
 function formatSourceLabel(src) {
-  if (src?.label && src.label.trim()) return src.label.trim();
   const url = src?.url || '';
   try {
     return new URL(url).hostname.replace(/^www\./, '');
   } catch {
-    return url || 'Source';
+    return (src?.label && src.label.trim()) || url || 'Source';
   }
 }
 
