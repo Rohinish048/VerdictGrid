@@ -1,9 +1,20 @@
 import React from 'react';
 
-// Formats **bold** markdown cleanly and strips any leaked internal citation IDs
+// Formats **bold** markdown cleanly and strips any leaked internal citation IDs/brackets
 function BoldText({ text = '' }) {
   if (!text) return null;
-  const cleaned = text.replace(/\s*\[(?:tavily|chunk|src|doc)[_\w-]*\]/gi, '');
+  const cleaned = text
+    // Strip ASCII [tavily_...], lenticular 【tavily_...】, full-width ［...］, 〔...〕, 〖...〗 citation leaks
+    .replace(
+      /\s*(?:\[\[?|【|［|〔|〖)\s*(?:tavily|chunk|src|source|doc|cite|ref|rag)[_\s:-]*[\w.-]*\s*(?:\]\]?|】|］|〕|〗)/gi,
+      ''
+    )
+    // Strip any stray empty brackets left behind
+    .replace(/\s*(?:【\s*】|\[\s*\]|［\s*］|〔\s*〕|〖\s*〗)/g, '')
+    // Clean up extra spaces before punctuation
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ');
+
   const parts = cleaned.split(/(\*\*[^*]+\*\*)/g);
   return (
     <>
