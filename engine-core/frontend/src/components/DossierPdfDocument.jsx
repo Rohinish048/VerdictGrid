@@ -131,15 +131,18 @@ const styles = StyleSheet.create({
   companyName: {
     fontFamily: 'Helvetica-Bold',
     fontSize: 18,
+    lineHeight: 1.2,
     color: '#0F172A',
-    marginBottom: 4,
+    marginBottom: 8,
   },
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
     fontSize: 8.5,
+    lineHeight: 1.35,
     color: '#334155',
+    marginTop: 2,
   },
   scoreBox: {
     borderWidth: 1.5,
@@ -731,16 +734,42 @@ export function DossierPdfDocument({
   );
 }
 
-// One-click browser download helper (no print dialog!)
+// One-click PDF export with native "Save As" dialog (graceful fallback for Firefox/Safari)
 export async function downloadDossierPdf(props) {
   const blob = await pdf(<DossierPdfDocument {...props} />).toBlob();
-  const url = URL.createObjectURL(blob);
   const safeName = String(props.companyName || 'dossier')
     .replace(/[^a-z0-9]+/gi, '-')
     .replace(/^-|-$/g, '');
+  const fileName = `${safeName}-IC-Memo.pdf`;
+
+  // Use native Save As picker when supported (Chrome, Edge, Brave)
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [
+          {
+            description: 'PDF Document',
+            accept: { 'application/pdf': ['.pdf'] },
+          },
+        ],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return;
+    } catch (err) {
+      // User clicked Cancel in the Save As dialog — exit silently
+      if (err?.name === 'AbortError') return;
+      // Any other unexpected error falls through to standard download
+    }
+  }
+
+  // Fallback for browsers without showSaveFilePicker (Firefox, Safari, mobile)
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${safeName}-IC-Memo.pdf`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
