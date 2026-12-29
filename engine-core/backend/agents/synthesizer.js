@@ -1,11 +1,27 @@
 import Groq from 'groq-sdk';
 import { SYNTHESIZER_JSON_SCHEMA_INSTRUCTION } from './schema.js';
 import { parsePitchDetails } from './parsePitchDetails.js';
+import { extractExactMetrics } from './metricsHelper.js';
 import { createGroqChatCompletion } from '../config/models.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function cleanText(str = '') {
+  return String(str || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s*[\(\[]\s*(?:tavily|chunk)_[a-zA-Z0-9_]+\s*[\)\]]/gi, '')
+    .replace(/\s*【[^】]*】/g, '')
+    .replace(/\s*［\s*］/g, '')
+    .replace(/\s*\[\s*\]/g, '')
+    .replace(/\s*\(\s*\)/g, '')
+    .replace(/\s*\{\s*\}/g, '')
+    .replace(/\s*\[?\d*†[^\s\]】)]*[\]】)]?/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .trim();
+}
 
 /**
  * Trims text cleanly at a true sentence boundary (ignoring decimals like $3.2M, 1.4%, or ₹6.5 Cr).
@@ -15,7 +31,6 @@ function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
   if (clean.length <= maxLen) return clean;
 
   const sliced = clean.slice(0, maxLen);
-  // Match a period/!/? that is NOT between digits and is followed by whitespace or end of string
   const matches = [...sliced.matchAll(/(?<!\d)[.!?](?=\s|$)|(?<=\d)[.!?](?!\d)(?=\s|$)/g)];
   const lastMatch = matches.length > 0 ? matches[matches.length - 1] : null;
 
@@ -29,7 +44,7 @@ function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
 }
 
 /**
- * Computes final score strictly from the 4 explicit sub-scores (0-10)
+ * Computes final score strictly from the 4 explicit sub-scores (1.0-9.5)
  * using fixed weights so different startups naturally separate while
  * identical inputs at temperature: 0 stay consistent.
  */
@@ -85,7 +100,7 @@ function getRecommendationForScore(score) {
 }
 
 function buildFallbackCardSummary(details, idea = '') {
-  const cleanIdea = String(idea || '').replace(/\s+/g, ' ').trim();
+  const cleanIdea = cleanText(idea);
   const base = `${details.companyName} (${details.stage}, ${details.sector}) is raising ${details.targetRaise || 'TBD'}.`;
   if (!cleanIdea) return base;
   const remaining = Math.max(0, 290 - base.length - 1);
@@ -95,6 +110,7 @@ function buildFallbackCardSummary(details, idea = '') {
 
 export async function runSynthesizer(idea, findings, emitPoint = () => {}) {
   const details = parsePitchDetails(idea);
+  const verifiedMath = extractExactMetrics(idea);
   const apiKey = process.env.GROQ_API_KEY;
   const fallbackScore = computeWeightedScore(null, findings);
 
@@ -110,7 +126,7 @@ Stage: ${details.stage}
 Target Raise: ${details.targetRaise}
 
 Founder's Pitch:
-${idea}
+${idea}${verifiedMath}
 
 Agent Research Findings:
 1. Market Analyst: ${JSON.stringify(findings.market)}
@@ -121,11 +137,16 @@ Agent Research Findings:
 Your task:
 1. Identify 1-2 CONSENSUS points where multiple agents agree (e.g., "All 3 agents flag strong market timing")
 2. Identify 1 TENSION point where agents have conflicting views (e.g., "Financial Modeler sees margin compression risk while Market Analyst sees pricing power")
-3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings (do NOT cluster everything around 6.5 — strong SaaS with >75% margin and low churn should score 7.8–8.8; mixed hardware/early pitches 5.8–7.2; weak/high-risk pitches 3.5–5.4):
+3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings (do NOT cluster everything around 7.0):
   - "market": TAM size, growth rate, urgency of pain.
   - "moat": differentiation, switching costs, incumbent advantage.
-  - "unitEconomics": gross margin, LTV/CAC, churn, runway.
+  - "unitEconomics": gross margin, LTV/CAC, churn, runway, and valuation multiple.
   - "riskSafety": lower risk = higher score (10 = very safe, 3 = severe regulatory/execution risk).
+  Calibration rubric:
+  - 8.5–9.5: Exceptional — category-leading margins (>80%), <12 mo payback, clear moat, low regulatory risk.
+  - 7.0–8.4: Solid — strong core metrics, manageable valuation/risk, 1–2 clear conditions to verify.
+  - 5.0–6.9: Mixed / Early — missing key metrics, steep valuation (>20x ARR), or heavy execution/regulatory risk.
+  - 1.0–4.9: Weak — broken unit economics, no differentiation, or severe red flags.
 4. Write a final VERDICT with a clear recommendation and a concise 4-sentence reasoning paragraph (strictly 650–800 characters total, ~100–125 words) following this flow:
   - Sentence 1: Core thesis, market context, and traction.
   - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
@@ -152,29 +173,38 @@ ${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
       });
 
       const result = JSON.parse(response.choices[0].message.content);
+      const rawSubScores = result.subScores || result.verdict?.subScores || null;
 
       // Compute final score deterministically from the 4 sub-scores
       if (result.verdict) {
-        result.verdict.subScores = result.subScores || null;
-        result.verdict.score = computeWeightedScore(result.subScores, findings);
+        result.verdict.subScores = rawSubScores;
+        result.verdict.score = computeWeightedScore(rawSubScores, findings);
         result.verdict.recommendation = getRecommendationForScore(result.verdict.score);
       }
 
-      // Hard safety trim at true sentence boundary (ignores decimals like $3.2M or 1.4%)
-      if (result.verdict?.reasoning && result.verdict.reasoning.length > 820) {
-        result.verdict.reasoning = trimAtSentenceBoundary(result.verdict.reasoning, 820, 400);
+      // Sanitize and hard-trim reasoning at true sentence boundary
+      if (result.verdict?.reasoning) {
+        result.verdict.reasoning = cleanText(result.verdict.reasoning);
+        if (result.verdict.reasoning.length > 820) {
+          result.verdict.reasoning = trimAtSentenceBoundary(result.verdict.reasoning, 820, 400);
+        }
       }
 
-      // Keep cardSummary complete at a true sentence boundary
+      // Sanitize and keep cardSummary complete at a true sentence boundary
       if (result.verdict) {
         if (typeof result.verdict.cardSummary === 'string' && result.verdict.cardSummary.trim()) {
-          result.verdict.cardSummary = trimAtSentenceBoundary(result.verdict.cardSummary, 300, 180);
+          result.verdict.cardSummary = trimAtSentenceBoundary(cleanText(result.verdict.cardSummary), 300, 180);
         } else {
           result.verdict.cardSummary = buildFallbackCardSummary(details, idea);
         }
       }
 
       if (Array.isArray(result.debatePoints)) {
+        result.debatePoints = result.debatePoints.map((pt) => ({
+          ...pt,
+          topic: cleanText(pt?.topic),
+          note: cleanText(pt?.note),
+        }));
         for (const point of result.debatePoints) {
           emitPoint(point);
           await sleep(200);

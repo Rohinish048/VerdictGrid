@@ -11,7 +11,7 @@ CRITICAL CURRENCY & UNIT RULE: Always preserve the exact original currency symbo
 
 export const SYNTHESIZER_JSON_SCHEMA_INSTRUCTION = `
 You must reply ONLY in valid JSON matching this exact structure. Do NOT include any markdown, code fences, or explanation outside the JSON.
-CRITICAL CURRENCY & UNIT RULE: Always preserve the exact original currency symbols and units from the founder's pitch and agent findings verbatim (e.g., keep ₹, $, Cr, L, M, K exactly as stated — never convert currencies). Keep all figures (runway, margins, target raise, valuation) strictly consistent with the agent findings provided.
+CRITICAL CURRENCY & UNIT RULE: Always preserve the exact original currency symbols and units from the founder's pitch and agent findings verbatim (e.g., keep ₹, $, Cr, L, M, K exactly as stated — never convert currencies). Keep all figures (runway, margins, target raise, valuation) strictly consistent with the agent findings and DETERMINISTIC VERIFIED MATH provided.
 {
   "debatePoints": [
     {
@@ -22,15 +22,15 @@ CRITICAL CURRENCY & UNIT RULE: Always preserve the exact original currency symbo
     }
   ],
   "subScores": {
-    "market": 7.5,
-    "moat": 6.8,
-    "unitEconomics": 8.0,
-    "riskSafety": 6.2
+    "market": "<number 1.0 to 9.5>",
+    "moat": "<number 1.0 to 9.5>",
+    "unitEconomics": "<number 1.0 to 9.5>",
+    "riskSafety": "<number 1.0 to 9.5>"
   },
   "verdict": {
     "recommendation": "Invest / Invest — Conditional / Hold — More Diligence / Pass",
     "reasoning": "3-5 sentences of plain-English executive summary. Reference specific agent findings (market size, margins, risks). Give a clear action for investors. Avoid jargon.",
-    "cardSummary": "2 punchy sentences (180-240 chars) summarizing stage, product, key metrics, and raise."
+    "cardSummary": "2 punchy sentences (220-260 chars) summarizing stage, product, key metrics, and raise."
   }
 }
 `;

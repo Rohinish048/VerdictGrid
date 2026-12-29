@@ -43,11 +43,14 @@ export function parsePitchDetails(rawText = '') {
     stage = 'Seed Round';
   }
 
-  // Extract Target Raise / Valuation (no hardcoded $2.5M fallback)
+  // Extract Target Raise / Valuation (supports explicit label + $, ₹, €)
   let targetRaise = 'Not specified';
-  const raisingMatch = text.match(/rais(?:ing|e)\s+(?:[$₹]|USD|INR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore)?)/i);
-  const currencyMatch = text.match(/(?:[$₹]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
-  if (raisingMatch?.[0]) {
+  const explicitRaiseMatch = text.match(/(?:Target\s+)?Raise\s*:\s*([^\n\r]+)/i);
+  const raisingMatch = text.match(/rais(?:ing|e)\s+(?:[$₹€]|USD|INR|EUR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i);
+  const currencyMatch = text.match(/(?:[$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i);
+  if (explicitRaiseMatch?.[1]) {
+    targetRaise = explicitRaiseMatch[1].split(/\s+(?:at|pre-money|valuation)\b|\(/i)[0].trim();
+  } else if (raisingMatch?.[0]) {
     targetRaise = raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
   } else if (currencyMatch?.[0]) {
     targetRaise = currencyMatch[0].trim();

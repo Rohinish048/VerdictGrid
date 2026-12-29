@@ -22,7 +22,7 @@ export async function runCompetitorScout(idea, emitStep = () => {}) {
   if (chunks.length === 0 || averageDistance > 0.75) {
     emitStep('fallback', 'Scouting live competitor landscape and market incumbents...');
     await sleep(500);
-    const webResults = await searchTavilyFallback(`${details.companyName} ${details.sector} top competitors funding alternatives 2024`);
+    const webResults = await searchTavilyFallback(`${details.companyName} ${details.sector} top competitors funding alternatives 2026`);
     chunks = [...chunks, ...webResults];
     retrievedIds = chunks.map((c) => c.id);
   }
@@ -34,7 +34,7 @@ export async function runCompetitorScout(idea, emitStep = () => {}) {
   if (apiKey && apiKey.trim().length > 10) {
     try {
       const groq = new Groq({ apiKey });
-      const contextStr = chunks.map((c) => `[Source: ${c.id}] ${c.text}`).join('\n\n');
+      const contextStr = chunks.map((c) => c.text).join('\n\n');
 
       const reasoningResponse = await createGroqChatCompletion(groq, {
         messages: [
@@ -72,7 +72,7 @@ ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
   const simulatedFinding = {
     finding: `**Direct Competitors:** 2-3 well-funded incumbents dominate — typically enterprise tools like Salesforce (avg $300/user/month) or legacy ERP systems that are expensive and slow to deploy.\n**Key Differentiator:** ${details.companyName} targets the underserved mid-market with a setup time of hours vs. weeks for legacy tools — similar to how Notion disrupted Confluence.\n**Moat:** Once workflows and data are migrated, switching costs are high — customers face 3-6 months of retraining and data migration, creating durable retention.\n**Incumbent Weakness:** Established players like SAP and Oracle charge $50K–$500K/year in implementation fees, which automatically price out 70% of the addressable market.\n**Why Customers Switch:** Cost savings of 40-60% combined with 2x faster time-to-value creates a compelling switching trigger.`,
     confidence: 'high',
-    evidence: ['Competitor Funding Database', 'SaaS Pricing Benchmark 2024'],
+    evidence: ['Competitor Funding Database', 'SaaS Pricing Benchmark 2026'],
     verdictTag: 'Strong Positive',
   };
 
