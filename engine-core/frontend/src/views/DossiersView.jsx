@@ -9,7 +9,11 @@ import { PrintableReport } from '../components/PrintableReport.jsx';
 import { DEMO_DEAL } from './CompareView.jsx';
 
 const normalizeNewlines = (str = '') =>
-  String(str).replace(/\\n/g, '\n').replace(/\\r/g, '');
+  String(str)
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '')
+    .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
+    .replace(/\btavily_\d+_\d+\b/gi, '');
 
 function buildRadarData(selectedDeal) {
   if (!selectedDeal?.agentStates) {
