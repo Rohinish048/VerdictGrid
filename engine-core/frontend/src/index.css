@@ -117,15 +117,17 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 14mm 14mm 16mm 14mm !important;
+    margin: 0mm !important;
   }
 
+  /* Force pure white everywhere — override Tailwind dark mode */
   html,
   body,
   #root,
   #root > div,
   main {
     background: #ffffff !important;
+    background-color: #ffffff !important;
     background-image: none !important;
     color: #0f172a !important;
     overflow: visible !important;
@@ -155,7 +157,29 @@
     box-shadow: none !important;
     border: none !important;
     box-sizing: border-box !important;
-    padding: 0 2mm !important;
+    padding: 0 12mm !important;
+  }
+
+  /* Repeating thead/tfoot spacer table gives guaranteed top/bottom margins on EVERY page */
+  .print-layout-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  .print-layout-table > thead {
+    display: table-header-group !important;
+  }
+
+  .print-layout-table > tfoot {
+    display: table-footer-group !important;
+  }
+
+  .print-page-spacer-top {
+    height: 12mm !important;
+  }
+
+  .print-page-spacer-bottom {
+    height: 12mm !important;
   }
 
   /* Manual page breaks only */
