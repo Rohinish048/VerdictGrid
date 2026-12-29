@@ -15,8 +15,31 @@ function cleanText(text = '') {
     .replace(/\(?\s*tavily_[a-zA-Z0-9_]+\s*\)?/gi, '')
     .replace(/\s*【[^】]*】/g, '')
     .replace(/\*\*/g, '')
+    .replace(/₹\s*/g, 'INR ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
+}
+
+function trimAtSentence(text = '', maxLen = 290) {
+  const clean = cleanText(text);
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const matches = [...sliced.matchAll(/(?<!\d)[.!?](?=\s|$)|(?<=\d)[.!?](?!\d)(?=\s|$)/g)];
+  const last = matches.length > 0 ? matches[matches.length - 1] : null;
+  if (last && last.index >= 80) {
+    return sliced.slice(0, last.index + 1).trim();
+  }
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${(lastSpace >= 80 ? sliced.slice(0, lastSpace) : sliced).replace(/[,;:\s]+$/, '')}.`;
+}
+
+function shortLabel(name = '') {
+  const clean = cleanText(name);
+  if (!clean) return 'Deal';
+  if (clean.length <= 13) return clean;
+  const firstWord = clean.split(/\s+/)[0];
+  if (firstWord && firstWord.length <= 13) return firstWord;
+  return clean.slice(0, 11);
 }
 
 const styles = StyleSheet.create({
@@ -67,27 +90,31 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
 
-  // Contender Cards Row
+  // Contender Cards Row — clean neutral borders + subtle institutional top bar
   contendersRow: {
     flexDirection: 'row',
     marginBottom: 14,
   },
   contenderCardA: {
     flex: 1,
-    borderWidth: 1.25,
-    borderColor: '#4F46E5',
-    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderTopWidth: 3,
+    borderTopColor: '#1E3A8A',
+    borderRadius: 5,
     padding: 10,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     marginRight: 10,
   },
   contenderCardB: {
     flex: 1,
-    borderWidth: 1.25,
-    borderColor: '#E11D48',
-    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderTopWidth: 3,
+    borderTopColor: '#475569',
+    borderRadius: 5,
     padding: 10,
-    backgroundColor: '#FFF1F2',
+    backgroundColor: '#FFFFFF',
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -102,7 +129,7 @@ const styles = StyleSheet.create({
   badgeA: {
     fontSize: 6.5,
     fontFamily: 'Helvetica-Bold',
-    color: '#4F46E5',
+    color: '#1E3A8A',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     marginBottom: 3,
@@ -110,7 +137,7 @@ const styles = StyleSheet.create({
   badgeB: {
     fontSize: 6.5,
     fontFamily: 'Helvetica-Bold',
-    color: '#E11D48',
+    color: '#475569',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     marginBottom: 3,
@@ -128,14 +155,14 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
   scoreBox: {
-    borderWidth: 1.25,
+    borderWidth: 1,
     borderColor: '#0F172A',
-    borderRadius: 5,
+    borderRadius: 4,
     paddingVertical: 5,
     paddingHorizontal: 7,
     minWidth: 52,
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F8FAFC',
   },
   scoreValue: {
     fontFamily: 'Helvetica-Bold',
@@ -153,7 +180,7 @@ const styles = StyleSheet.create({
     lineHeight: 1.38,
     color: '#334155',
     borderTopWidth: 0.75,
-    borderTopColor: '#CBD5E1',
+    borderTopColor: '#E2E8F0',
     paddingTop: 6,
     marginTop: 4,
     fontFamily: 'Helvetica-Oblique',
@@ -179,7 +206,7 @@ const styles = StyleSheet.create({
   arbiterLabel: {
     fontSize: 7,
     fontFamily: 'Helvetica-Bold',
-    color: '#FBBF24',
+    color: '#CBD5E1',
     textTransform: 'uppercase',
     letterSpacing: 0.7,
     marginBottom: 3,
@@ -201,7 +228,7 @@ const styles = StyleSheet.create({
   },
   allocItem: {
     alignItems: 'center',
-    minWidth: 52,
+    minWidth: 58,
   },
   allocDivider: {
     width: 0.75,
@@ -211,26 +238,26 @@ const styles = StyleSheet.create({
   allocNameA: {
     fontSize: 6.5,
     fontFamily: 'Helvetica-Bold',
-    color: '#67E8F9',
+    color: '#93C5FD',
     textTransform: 'uppercase',
     marginBottom: 2,
   },
   allocNameB: {
     fontSize: 6.5,
     fontFamily: 'Helvetica-Bold',
-    color: '#FDA4AF',
+    color: '#CBD5E1',
     textTransform: 'uppercase',
     marginBottom: 2,
   },
   allocPctA: {
     fontFamily: 'Helvetica-Bold',
     fontSize: 13,
-    color: '#22D3EE',
+    color: '#60A5FA',
   },
   allocPctB: {
     fontFamily: 'Helvetica-Bold',
     fontSize: 13,
-    color: '#FB7185',
+    color: '#E2E8F0',
   },
   bulletsRow: {
     flexDirection: 'row',
@@ -245,14 +272,14 @@ const styles = StyleSheet.create({
   bulletColTitleA: {
     fontSize: 7,
     fontFamily: 'Helvetica-Bold',
-    color: '#67E8F9',
+    color: '#93C5FD',
     textTransform: 'uppercase',
     marginBottom: 4,
   },
   bulletColTitleB: {
     fontSize: 7,
     fontFamily: 'Helvetica-Bold',
-    color: '#FDA4AF',
+    color: '#CBD5E1',
     textTransform: 'uppercase',
     marginBottom: 4,
   },
@@ -436,8 +463,6 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
     { label: 'Conviction', a: dealA?.radar?.conviction || 0, b: dealB?.radar?.conviction || 0 },
   ];
 
-  const shortName = (name = '') => (name.length > 14 ? `${name.slice(0, 12)}..` : name);
-
   return (
     <Document title={`${dealA?.name} vs ${dealB?.name} — IC Comparison Brief`}>
       <Page size="A4" style={styles.page}>
@@ -459,9 +484,9 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
             <View style={styles.cardTopRow}>
               <View style={styles.cardInfoBlock}>
                 <Text style={styles.badgeA}>CONTENDER A</Text>
-                <Text style={styles.companyName}>{dealA?.name}</Text>
-                <Text style={styles.metaText}>{dealA?.sector} · {dealA?.stage}</Text>
-                <Text style={styles.metaText}>Raise: {dealA?.raise}</Text>
+                <Text style={styles.companyName}>{cleanText(dealA?.name)}</Text>
+                <Text style={styles.metaText}>{cleanText(dealA?.sector)} · {cleanText(dealA?.stage)}</Text>
+                <Text style={styles.metaText}>Raise: {cleanText(dealA?.raise)}</Text>
               </View>
               <View style={styles.scoreBox}>
                 <Text style={styles.scoreValue}>{scoreA}</Text>
@@ -469,8 +494,7 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
               </View>
             </View>
             <Text style={styles.reasoningText}>
-              "{cleanText(dealA?.verdict?.reasoning).slice(0, 290)}
-              {cleanText(dealA?.verdict?.reasoning).length > 290 ? '...' : ''}"
+              "{trimAtSentence(dealA?.verdict?.reasoning, 300)}"
             </Text>
           </View>
 
@@ -478,9 +502,9 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
             <View style={styles.cardTopRow}>
               <View style={styles.cardInfoBlock}>
                 <Text style={styles.badgeB}>CONTENDER B</Text>
-                <Text style={styles.companyName}>{dealB?.name}</Text>
-                <Text style={styles.metaText}>{dealB?.sector} · {dealB?.stage}</Text>
-                <Text style={styles.metaText}>Raise: {dealB?.raise}</Text>
+                <Text style={styles.companyName}>{cleanText(dealB?.name)}</Text>
+                <Text style={styles.metaText}>{cleanText(dealB?.sector)} · {cleanText(dealB?.stage)}</Text>
+                <Text style={styles.metaText}>Raise: {cleanText(dealB?.raise)}</Text>
               </View>
               <View style={styles.scoreBox}>
                 <Text style={styles.scoreValue}>{scoreB}</Text>
@@ -488,8 +512,7 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
               </View>
             </View>
             <Text style={styles.reasoningText}>
-              "{cleanText(dealB?.verdict?.reasoning).slice(0, 290)}
-              {cleanText(dealB?.verdict?.reasoning).length > 290 ? '...' : ''}"
+              "{trimAtSentence(dealB?.verdict?.reasoning, 300)}"
             </Text>
           </View>
         </View>
@@ -500,17 +523,17 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={styles.arbiterLabel}>IC ARBITER — CAPITAL ALLOCATION</Text>
               <Text style={styles.arbiterHeadline}>
-                {isATie ? 'Close Call — Equal Conviction' : `Primary Allocation to ${winner?.name}`}
+                {isATie ? 'Close Call — Equal Conviction' : `Primary Allocation to ${cleanText(winner?.name)}`}
               </Text>
             </View>
             <View style={styles.allocBox}>
               <View style={styles.allocItem}>
-                <Text style={styles.allocNameA}>{shortName(dealA?.name)}</Text>
+                <Text style={styles.allocNameA}>{shortLabel(dealA?.name)}</Text>
                 <Text style={styles.allocPctA}>{allocA}%</Text>
               </View>
               <View style={styles.allocDivider} />
               <View style={styles.allocItem}>
-                <Text style={styles.allocNameB}>{shortName(dealB?.name)}</Text>
+                <Text style={styles.allocNameB}>{shortLabel(dealB?.name)}</Text>
                 <Text style={styles.allocPctB}>{allocB}%</Text>
               </View>
             </View>
@@ -518,13 +541,13 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
 
           <View style={styles.bulletsRow}>
             <View style={styles.bulletsColA}>
-              <Text style={styles.bulletColTitleA}>{dealA?.name}</Text>
+              <Text style={styles.bulletColTitleA}>{cleanText(dealA?.name)}</Text>
               {(dealA?.pros || []).slice(0, 3).map((pro, i) => (
                 <Text key={i} style={styles.bulletItem}>• {cleanText(pro)}</Text>
               ))}
             </View>
             <View style={styles.bulletsColB}>
-              <Text style={styles.bulletColTitleB}>{dealB?.name}</Text>
+              <Text style={styles.bulletColTitleB}>{cleanText(dealB?.name)}</Text>
               {(dealB?.pros || []).slice(0, 3).map((pro, i) => (
                 <Text key={i} style={styles.bulletItem}>• {cleanText(pro)}</Text>
               ))}
@@ -538,14 +561,14 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
           <View style={styles.table}>
             <View style={styles.tableHeaderRow}>
               <Text style={[styles.colDim, styles.colHeaderText]}>Dimension</Text>
-              <Text style={[styles.colVal, styles.colHeaderText]}>{dealA?.name}</Text>
-              <Text style={[styles.colVal, styles.colHeaderText]}>{dealB?.name}</Text>
+              <Text style={[styles.colVal, styles.colHeaderText]}>{cleanText(dealA?.name)}</Text>
+              <Text style={[styles.colVal, styles.colHeaderText]}>{cleanText(dealB?.name)}</Text>
             </View>
             {[
-              { label: 'Target Raise', a: dealA?.raise, b: dealB?.raise },
-              { label: 'Market TAM', a: dealA?.metrics?.tam, b: dealB?.metrics?.tam },
-              { label: 'Gross Margin', a: dealA?.metrics?.grossMargin, b: dealB?.metrics?.grossMargin },
-              { label: 'Runway', a: dealA?.metrics?.runway, b: dealB?.metrics?.runway },
+              { label: 'Target Raise', a: cleanText(dealA?.raise), b: cleanText(dealB?.raise) },
+              { label: 'Market TAM', a: cleanText(dealA?.metrics?.tam), b: cleanText(dealB?.metrics?.tam) },
+              { label: 'Gross Margin', a: cleanText(dealA?.metrics?.grossMargin), b: cleanText(dealB?.metrics?.grossMargin) },
+              { label: 'Runway', a: cleanText(dealA?.metrics?.runway), b: cleanText(dealB?.metrics?.runway) },
             ].map((row) => (
               <View key={row.label} style={styles.tableRow}>
                 <Text style={styles.colDim}>{row.label}</Text>
@@ -561,22 +584,22 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
           <View style={styles.summaryBoxLeft}>
             <Text style={styles.summaryTitle}>MOAT & DIFFERENTIATION</Text>
             <Text style={styles.summaryText}>
-              <Text style={styles.bold}>{dealA?.name}: </Text>
+              <Text style={styles.bold}>{cleanText(dealA?.name)}: </Text>
               {cleanText(dealA?.metrics?.moatSummary)}
             </Text>
             <Text style={styles.summaryText}>
-              <Text style={styles.bold}>{dealB?.name}: </Text>
+              <Text style={styles.bold}>{cleanText(dealB?.name)}: </Text>
               {cleanText(dealB?.metrics?.moatSummary)}
             </Text>
           </View>
           <View style={styles.summaryBoxRight}>
             <Text style={styles.summaryTitle}>PRIMARY RISK EXPOSURE</Text>
             <Text style={styles.summaryText}>
-              <Text style={styles.bold}>{dealA?.name}: </Text>
+              <Text style={styles.bold}>{cleanText(dealA?.name)}: </Text>
               {cleanText(dealA?.metrics?.primaryRisk)}
             </Text>
             <Text style={styles.summaryText}>
-              <Text style={styles.bold}>{dealB?.name}: </Text>
+              <Text style={styles.bold}>{cleanText(dealB?.name)}: </Text>
               {cleanText(dealB?.metrics?.primaryRisk)}
             </Text>
           </View>
@@ -590,9 +613,9 @@ export function ComparePdfDocument({ dealA, dealB, allocA, allocB, winner, isATi
               <View key={item.label} style={idx === axisItems.length - 1 ? styles.axisCellLast : styles.axisCell}>
                 <Text style={styles.axisLabel}>{item.label}</Text>
                 <Text style={styles.axisScoreLine}>
-                  <Text style={{ color: '#4F46E5' }}>{item.a}</Text>
+                  <Text style={{ color: '#1E3A8A' }}>{item.a}</Text>
                   <Text style={{ color: '#94A3B8' }}> / </Text>
-                  <Text style={{ color: '#E11D48' }}>{item.b}</Text>
+                  <Text style={{ color: '#475569' }}>{item.b}</Text>
                 </Text>
               </View>
             ))}
