@@ -5,6 +5,7 @@ export const GROQ_FALLBACK_MODELS = [
 ];
 
 const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_TIMEOUT_MS = 25000;
 
 async function callGeminiFallback(options) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -41,6 +42,7 @@ async function callGeminiFallback(options) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
     }
   );
 
@@ -50,7 +52,12 @@ async function callGeminiFallback(options) {
   }
 
   const data = await res.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+
+  if (!text) {
+    const finishReason = data.candidates?.[0]?.finishReason || 'UNKNOWN';
+    throw new Error(`Gemini fallback returned empty content (finishReason: ${finishReason}).`);
+  }
 
   return {
     choices: [{ message: { role: 'assistant', content: text } }],

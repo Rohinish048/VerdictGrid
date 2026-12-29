@@ -39,9 +39,11 @@ export function useCaseSocket(caseId) {
 
   const socketRef = useRef(null);
   const caseIdRef = useRef(caseId);
+  const isDoneRef = useRef(false);
 
   useEffect(() => {
     caseIdRef.current = caseId;
+    isDoneRef.current = false;
   }, [caseId]);
 
   // 1. Connect Socket.IO only in local dev (Vercel serverless does not support WebSockets)
@@ -52,6 +54,11 @@ export function useCaseSocket(caseId) {
       transports: ['websocket', 'polling'],
     });
     socketRef.current = socket;
+
+    const isForCurrentCase = (payload) => {
+      if (!payload?.caseId) return true; // fallback for emitters that omit caseId
+      return payload.caseId === caseIdRef.current;
+    };
 
     socket.on('connect', () => {
       setIsConnected(true);
@@ -64,21 +71,27 @@ export function useCaseSocket(caseId) {
       setIsConnected(false);
     });
 
-    socket.on('agent:start', ({ agent }) => {
+    socket.on('agent:start', (payload) => {
+      if (!isForCurrentCase(payload) || !payload?.agent) return;
+      const { agent } = payload;
       setAgentStates((prev) => ({
         ...prev,
         [agent]: { ...prev[agent], status: 'running', step: 'Initializing' },
       }));
     });
 
-    socket.on('agent:step', ({ agent, step, detail }) => {
+    socket.on('agent:step', (payload) => {
+      if (!isForCurrentCase(payload) || !payload?.agent) return;
+      const { agent, step, detail } = payload;
       setAgentStates((prev) => ({
         ...prev,
         [agent]: { ...prev[agent], status: 'running', step, detail },
       }));
     });
 
-    socket.on('agent:done', ({ agent, finding }) => {
+    socket.on('agent:done', (payload) => {
+      if (!isForCurrentCase(payload) || !payload?.agent) return;
+      const { agent, finding } = payload;
       setAgentStates((prev) => ({
         ...prev,
         [agent]: { ...prev[agent], status: 'done', step: 'Completed', finding },
@@ -86,6 +99,7 @@ export function useCaseSocket(caseId) {
     });
 
     socket.on('synthesis:point', (point) => {
+      if (!isForCurrentCase(point)) return;
       setDebatePoints((prev) => {
         if (point?.topic && prev.some((p) => p.topic === point.topic)) {
           return prev;
@@ -94,15 +108,20 @@ export function useCaseSocket(caseId) {
       });
     });
 
-    socket.on('report:ready', ({ verdict: finalVerdict, report }) => {
+    socket.on('report:ready', (payload) => {
+      if (!isForCurrentCase(payload)) return;
+      const { verdict: finalVerdict, report } = payload;
       if (isRealVerdict(finalVerdict)) {
         setVerdict(finalVerdict);
+        isDoneRef.current = true;
       }
       if (report) setFullCaseData(report);
     });
 
-    socket.on('case:error', ({ message }) => {
-      setError(message);
+    socket.on('case:error', (payload) => {
+      if (!isForCurrentCase(payload)) return;
+      setError(payload?.message || 'Analysis failed.');
+      isDoneRef.current = true;
     });
 
     return () => {
@@ -111,9 +130,16 @@ export function useCaseSocket(caseId) {
     };
   }, []);
 
-  // 2. Join room (dev) + hydrate from MongoDB + poll every 1.5s until verdict/error
+  // 2. Reset stale state on case switch, join room (dev), hydrate, and poll every 1.5s until done
   useEffect(() => {
     if (!caseId) return;
+
+    setAgentStates(INITIAL_AGENT_STATES);
+    setDebatePoints([]);
+    setVerdict(null);
+    setFullCaseData(null);
+    setError(null);
+    isDoneRef.current = false;
 
     if (socketRef.current && socketRef.current.connected) {
       socketRef.current.emit('join:case', caseId);
@@ -123,13 +149,25 @@ export function useCaseSocket(caseId) {
     let pollTimer = null;
 
     const hydrateCase = async () => {
+      if (isDoneRef.current) return true;
+
       try {
         const token = localStorage.getItem('token');
         const res = await fetch(`${API_BASE_URL}/api/cases/${caseId}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: 'no-store',
         });
-        if (!res.ok || cancelled) return false;
+
+        if (cancelled) return true;
+
+        // Stop polling on permanent errors (deleted / unauthorized / missing)
+        if (res.status === 404 || res.status === 401 || res.status === 403) {
+          setError(res.status === 404 ? 'Case not found.' : 'Not authorized to view this case.');
+          isDoneRef.current = true;
+          return true;
+        }
+
+        if (!res.ok) return false;
 
         const data = await res.json();
         const doc = data.case || data;
@@ -171,11 +209,13 @@ export function useCaseSocket(caseId) {
 
         if (isRealVerdict(doc.verdict)) {
           setVerdict((prev) => prev || doc.verdict);
+          isDoneRef.current = true;
           return true;
         }
 
         if (doc.status === 'error' || doc.status === 'failed') {
           setError(doc.error || 'Analysis failed.');
+          isDoneRef.current = true;
           return true;
         }
       } catch (err) {
@@ -186,7 +226,7 @@ export function useCaseSocket(caseId) {
 
     const runPoll = async () => {
       const done = await hydrateCase();
-      if (!done && !cancelled) {
+      if (!done && !cancelled && !isDoneRef.current) {
         pollTimer = setTimeout(runPoll, 1500);
       }
     };
@@ -200,6 +240,7 @@ export function useCaseSocket(caseId) {
   }, [caseId]);
 
   const startPending = useCallback(() => {
+    isDoneRef.current = false;
     setAgentStates(RUNNING_AGENT_STATES);
     setDebatePoints([]);
     setVerdict(null);
@@ -208,6 +249,7 @@ export function useCaseSocket(caseId) {
   }, []);
 
   const resetState = useCallback(() => {
+    isDoneRef.current = false;
     setAgentStates(INITIAL_AGENT_STATES);
     setDebatePoints([]);
     setVerdict(null);

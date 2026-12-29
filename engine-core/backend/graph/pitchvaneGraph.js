@@ -117,12 +117,17 @@ export async function executePitchGraph(caseId, idea, io) {
     ]);
 
     const findings = { market, competitor, financial, risk };
+    const seenUrls = new Set();
     const allSources = [
       ...market.sources,
       ...competitor.sources,
       ...financial.sources,
       ...risk.sources,
-    ];
+    ].filter((s) => {
+      if (!s?.url || seenUrls.has(s.url)) return false;
+      seenUrls.add(s.url);
+      return true;
+    });
 
     // 2. Synthesis & Fan-in
     const synthesisResult = await runSynthesizer(idea, findings, (point) => {
@@ -142,8 +147,18 @@ export async function executePitchGraph(caseId, idea, io) {
       'metrics.sourcesCount': allSources.length,
     });
 
-    emitToRoom('report:ready', { verdict: synthesisResult.verdict, report: updatedCase });
-    return updatedCase;
+    const finalReport = updatedCase || {
+      id: caseId,
+      status: 'done',
+      findings,
+      debatePoints: synthesisResult.debatePoints,
+      verdict: synthesisResult.verdict,
+      sources: allSources,
+      metrics: { latencyMs, sourcesCount: allSources.length },
+    };
+
+    emitToRoom('report:ready', { verdict: synthesisResult.verdict, report: finalReport });
+    return finalReport;
   } catch (error) {
     console.error(`[Graph Error in Case ${caseId}]:`, error);
     await CaseStore.updateCase(caseId, { status: 'failed' });
