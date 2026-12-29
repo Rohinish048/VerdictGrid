@@ -118,16 +118,37 @@ export const AGENT_THEMES = {
   },
 };
 
-function formatSourceLabel(src) {
-  const raw = String(src?.label || src?.title || src?.url || '').trim();
-  if (/^https?:\/\//i.test(raw)) {
+export function getUniqueSourceLabels(sources = []) {
+  const hosts = sources.map((src) => {
+    const rawUrl = src?.url || src?.label || '';
     try {
-      return new URL(raw).hostname.replace(/^www\./, '');
+      return new URL(rawUrl).hostname.replace(/^www\./, '');
     } catch {
-      return raw.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+      return String(src?.label || src?.title || 'source')
+        .replace(/^https?:\/\/(www\.)?/i, '')
+        .split('/')[0];
     }
-  }
-  return raw;
+  });
+
+  const counts = {};
+  hosts.forEach((h) => {
+    counts[h] = (counts[h] || 0) + 1;
+  });
+
+  return sources.map((src, i) => {
+    const host = hosts[i];
+    if (counts[host] <= 1) return host;
+
+    let suffix = '';
+    try {
+      const parts = new URL(src.url).pathname.split('/').filter(Boolean);
+      suffix = (parts[parts.length - 1] || '').replace(/[-_]+/g, ' ').slice(0, 14);
+    } catch {
+      const words = String(src?.label || src?.title || '').split(/\s+/).filter(Boolean);
+      suffix = words[words.length - 1] || `${i + 1}`;
+    }
+    return suffix ? `${host} · ${suffix}` : `${host} #${i + 1}`;
+  });
 }
 
 // Render **bold** and *italic* markdown markers cleanly, stripping stray tavily_ IDs
@@ -179,6 +200,7 @@ export function AgentCard({ agentKey, state, onClick }) {
     ? finding.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))
     : [];
 
+  const uniqueLabels = getUniqueSourceLabels(sources);
   const cleanEvidence = cleanEvidenceLabels(finding?.evidence, theme.defaultChunks);
   const confidenceLabel = (finding?.confidence || 'medium').toUpperCase();
   const confidenceClass =
@@ -277,18 +299,19 @@ export function AgentCard({ agentKey, state, onClick }) {
                         href={src.url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        title={src.title || src.label || src.url}
                         onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 bg-white dark:bg-white/10 hover:bg-cyan-50 dark:hover:bg-cyan-950/50 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold border border-cyan-200 dark:border-cyan-500/30 shadow-2xs transition-colors max-w-[120px] sm:max-w-[145px]"
+                        className="inline-flex items-center gap-1 bg-white dark:bg-white/10 hover:bg-cyan-50 dark:hover:bg-cyan-950/50 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold border border-cyan-200 dark:border-cyan-500/30 shadow-2xs transition-colors max-w-full"
                       >
                         <span className="font-bold shrink-0">[{idx + 1}]</span>
-                        <span className="truncate">{formatSourceLabel(src)}</span>
+                        <span className="truncate">{uniqueLabels[idx]}</span>
                         <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-70" />
                       </a>
                     ))
                   : cleanEvidence.slice(0, 3).map((chunk, idx) => (
                       <span
                         key={idx}
-                        className="bg-white dark:bg-white/10 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold border border-cyan-200 dark:border-cyan-500/30 shadow-2xs truncate max-w-[110px] sm:max-w-[140px]"
+                        className="bg-white dark:bg-white/10 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold border border-cyan-200 dark:border-cyan-500/30 shadow-2xs truncate max-w-full"
                       >
                         ✓ {chunk}
                       </span>

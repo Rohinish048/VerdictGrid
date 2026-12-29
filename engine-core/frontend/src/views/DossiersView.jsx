@@ -15,16 +15,37 @@ const normalizeNewlines = (str = '') =>
     .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
     .replace(/\btavily_\d+_\d+\b/gi, '');
 
-function formatSourceLabel(src) {
-  const raw = String(src?.label || src?.title || src?.url || '').trim();
-  if (/^https?:\/\//i.test(raw)) {
+function getUniqueSourceLabels(sources = []) {
+  const hosts = sources.map((src) => {
+    const rawUrl = src?.url || src?.label || '';
     try {
-      return new URL(raw).hostname.replace(/^www\./, '');
+      return new URL(rawUrl).hostname.replace(/^www\./, '');
     } catch {
-      return raw.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+      return String(src?.label || src?.title || 'source')
+        .replace(/^https?:\/\/(www\.)?/i, '')
+        .split('/')[0];
     }
-  }
-  return raw;
+  });
+
+  const counts = {};
+  hosts.forEach((h) => {
+    counts[h] = (counts[h] || 0) + 1;
+  });
+
+  return sources.map((src, i) => {
+    const host = hosts[i];
+    if (counts[host] <= 1) return host;
+
+    let suffix = '';
+    try {
+      const parts = new URL(src.url).pathname.split('/').filter(Boolean);
+      suffix = (parts[parts.length - 1] || '').replace(/[-_]+/g, ' ').slice(0, 18);
+    } catch {
+      const words = String(src?.label || src?.title || '').split(/\s+/).filter(Boolean);
+      suffix = words[words.length - 1] || `${i + 1}`;
+    }
+    return suffix ? `${host} · ${suffix}` : `${host} #${i + 1}`;
+  });
 }
 
 function buildRadarData(selectedDeal) {
@@ -135,6 +156,7 @@ function AgentFindingPanel({ agentState, label, colorClass }) {
     .filter(Boolean);
 
   const sources = Array.isArray(finding?.sources) ? finding.sources : [];
+  const uniqueLabels = getUniqueSourceLabels(sources);
 
   return (
     <div className={`border-l-4 ${colorClass} bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 p-4 sm:p-5 rounded-r-2xl shadow-sm space-y-3`}>
@@ -174,10 +196,11 @@ function AgentFindingPanel({ agentState, label, colorClass }) {
               href={src.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-telemetry-sm bg-slate-50 dark:bg-white/5 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-600 dark:text-slate-300 hover:text-cyan-700 dark:hover:text-cyan-300 border border-slate-200 dark:border-white/10 transition-colors"
+              title={src.title || src.label || src.url}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-telemetry-sm bg-slate-50 dark:bg-white/5 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-600 dark:text-slate-300 hover:text-cyan-700 dark:hover:text-cyan-300 border border-slate-200 dark:border-white/10 transition-colors"
             >
-              <span className="font-bold text-cyan-600 dark:text-cyan-400">[{idx + 1}]</span>
-              <span className="truncate max-w-[140px]">{formatSourceLabel(src)}</span>
+              <span className="font-bold text-cyan-600 dark:text-cyan-400 shrink-0">[{idx + 1}]</span>
+              <span>{uniqueLabels[idx]}</span>
             </a>
           ))}
         </div>
