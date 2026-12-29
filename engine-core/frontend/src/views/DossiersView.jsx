@@ -12,8 +12,27 @@ const normalizeNewlines = (str = '') =>
   String(str)
     .replace(/\\n/g, '\n')
     .replace(/\\r/g, '')
+    // Remove zero-width / invisible unicode junk
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    // Remove raw Tavily source references & IDs
     .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
-    .replace(/\btavily_\d+_\d+\b/gi, '');
+    .replace(/\s*\[\s*Source:\s*tavily_[^\]]+\]/gi, '')
+    .replace(/\btavily_\d+_\d+\b/gi, '')
+    // Remove Unicode lenticular brackets 【...】 (filled or empty) and fullwidth brackets ［...］
+    .replace(/\s*【[^】]*】/g, '')
+    .replace(/\s*［\s*］/g, '')
+    // Remove empty ASCII bracket/brace/paren shells (preserves markdown [text](url))
+    .replace(/\s*\[\s*\]/g, '')
+    .replace(/\s*\(\s*\)/g, '')
+    .replace(/\s*\{\s*\}/g, '')
+    // Remove stray dagger citations like [1†source] or †source
+    .replace(/\s*\[?\d*†[^\s\]】)]*[\]】)]?/g, '')
+    // Clean up double spaces and stray spaces before punctuation
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .trim();
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'your', 'about',
