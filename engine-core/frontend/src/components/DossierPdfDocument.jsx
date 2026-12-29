@@ -119,6 +119,7 @@ const styles = StyleSheet.create({
   },
   companyBlock: {
     flex: 1,
+    paddingRight: 12,
   },
   labelMicro: {
     fontSize: 7,
@@ -126,29 +127,28 @@ const styles = StyleSheet.create({
     color: '#64748B',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   companyName: {
     fontFamily: 'Helvetica-Bold',
     fontSize: 18,
-    lineHeight: 1.2,
+    lineHeight: 1.35,
     color: '#0F172A',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
     fontSize: 8.5,
-    lineHeight: 1.35,
+    lineHeight: 1.4,
     color: '#334155',
-    marginTop: 2,
+    marginTop: 4,
   },
   scoreBox: {
     borderWidth: 1.5,
     borderColor: '#0F172A',
     borderRadius: 6,
-    paddingVertical: 7,
+    paddingVertical: 9,
     paddingHorizontal: 10,
     minWidth: 96,
     alignItems: 'center',
@@ -157,8 +157,10 @@ const styles = StyleSheet.create({
   scoreValue: {
     fontFamily: 'Helvetica-Bold',
     fontSize: 18,
+    lineHeight: 1.3,
     color: '#0F172A',
-    marginVertical: 2,
+    marginTop: 2,
+    marginBottom: 6,
   },
   scoreOutOf: {
     fontFamily: 'Helvetica',
@@ -173,8 +175,8 @@ const styles = StyleSheet.create({
     borderWidth: 0.75,
     borderColor: '#CBD5E1',
     borderRadius: 3,
-    paddingVertical: 2,
-    paddingHorizontal: 5,
+    paddingVertical: 3,
+    paddingHorizontal: 6,
     textTransform: 'uppercase',
   },
   subScoreGrid: {
@@ -583,8 +585,8 @@ export function DossierPdfDocument({
               <Text style={styles.labelMicro}>Target Company</Text>
               <Text style={styles.companyName}>{companyName}</Text>
               <View style={styles.metaRow}>
-                <Text><Text style={styles.bold}>Sector:</Text> {sector}</Text>
-                <Text><Text style={styles.bold}>Stage:</Text> {stage}</Text>
+                <Text style={{ marginRight: 10 }}><Text style={styles.bold}>Sector:</Text> {sector}</Text>
+                <Text style={{ marginRight: 10 }}><Text style={styles.bold}>Stage:</Text> {stage}</Text>
                 <Text><Text style={styles.bold}>Target Raise:</Text> {raise}</Text>
               </View>
             </View>
