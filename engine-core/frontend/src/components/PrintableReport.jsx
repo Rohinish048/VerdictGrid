@@ -19,6 +19,92 @@ function BoldText({ text = '' }) {
   );
 }
 
+// Extract clean domain label for compact citation badges
+function formatSourceLabel(src) {
+  if (src?.label && src.label.trim()) return src.label.trim();
+  const url = src?.url || '';
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url || 'Source';
+  }
+}
+
+// Compact verdict tag styling for print
+function getVerdictBadgeClass(tag = '') {
+  const t = tag.toLowerCase();
+  if (t.includes('high risk') || t.includes('bear') || t.includes('red') || t.includes('pass')) {
+    return 'bg-rose-50 text-rose-800 border-rose-200';
+  }
+  if (t.includes('optimistic') || t.includes('strong') || t.includes('bull') || t.includes('low risk')) {
+    return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  }
+  return 'bg-slate-100 text-slate-700 border-slate-300';
+}
+
+function AgentFindingCard({ title, agentName, findingObj }) {
+  if (!findingObj?.finding) return null;
+
+  const sources = Array.isArray(findingObj.sources) ? findingObj.sources.filter((s) => s?.url) : [];
+  const verdictTag = findingObj.verdictTag && findingObj.verdictTag !== 'Pending' ? findingObj.verdictTag : null;
+
+  return (
+    <div className="border border-slate-300 rounded-lg p-3.5 bg-white break-inside-avoid">
+      <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5 border-b border-slate-100 pb-1.5">
+        <div>
+          <h5 className="text-[11px] font-bold text-slate-900 uppercase font-mono">
+            {title}
+          </h5>
+          <span className="text-[9px] font-mono text-slate-500 uppercase">
+            Agent: {agentName}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {sources.length > 0 && (
+            <span className="text-[9px] font-mono uppercase font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+              {sources.length} {sources.length === 1 ? 'Source' : 'Sources'}
+            </span>
+          )}
+          {verdictTag && (
+            <span
+              className={`text-[9px] font-mono uppercase font-bold px-1.5 py-0.5 rounded border ${getVerdictBadgeClass(verdictTag)}`}
+            >
+              {verdictTag}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="text-[10.5px] text-slate-700 leading-relaxed space-y-1">
+        {findingObj.finding.split('\n').filter(Boolean).map((line, i) => (
+          <p key={i}>
+            <BoldText text={line} />
+          </p>
+        ))}
+      </div>
+
+      {sources.length > 0 && (
+        <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+          <span className="text-[9px] font-mono uppercase font-bold text-slate-400 mr-0.5">
+            Sources:
+          </span>
+          {sources.map((src, i) => (
+            <a
+              key={i}
+              href={src.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[9px] font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 no-underline"
+            >
+              [{i + 1}] {formatSourceLabel(src)}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PrintableReport({
   companyName = 'Investment Opportunity',
   sector = 'Technology & AI',
@@ -33,6 +119,7 @@ export function PrintableReport({
   const scoreNum = parseFloat(score) || 8.0;
   const recommendation = verdict?.recommendation || 'Recommended for Investment';
   const reasoning = verdict?.reasoning || 'Autonomous multi-agent diligence completed.';
+  const subScores = verdict?.subScores || null;
 
   const isHighConviction = scoreNum >= 8;
   const isModerate = scoreNum >= 6 && scoreNum < 8;
@@ -51,6 +138,15 @@ export function PrintableReport({
 
   const agreementPoints = debatePoints.filter((p) => p.agreement);
   const tensionPoints = debatePoints.filter((p) => !p.agreement);
+
+  const subScoreItems = subScores
+    ? [
+        { label: 'Market Sizing', value: subScores.market },
+        { label: 'Moat Strength', value: subScores.moat },
+        { label: 'Unit Economics', value: subScores.unitEconomics },
+        { label: 'Risk Profile', value: subScores.riskSafety },
+      ].filter((item) => typeof item.value === 'number')
+    : [];
 
   return (
     <div className="hidden print:block print-report font-sans text-slate-900 bg-white w-full max-w-none mx-auto leading-normal">
@@ -99,6 +195,17 @@ export function PrintableReport({
               </div>
             </div>
           </div>
+
+          {subScoreItems.length > 0 && (
+            <div className="mt-3 pt-2.5 border-t border-slate-200 grid grid-cols-4 gap-2">
+              {subScoreItems.map((item) => (
+                <div key={item.label} className="bg-white border border-slate-200 rounded px-2.5 py-1.5 text-center">
+                  <div className="text-[8.5px] font-mono uppercase text-slate-500">{item.label}</div>
+                  <div className="text-[12px] font-mono font-bold text-slate-900">{item.value.toFixed(1)} / 10</div>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="mt-3 pt-3 border-t border-slate-200">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1">
@@ -177,85 +284,29 @@ export function PrintableReport({
           2. Autonomous Specialist Due Diligence Findings
         </h3>
 
-        {agentStates.market?.finding?.finding && (
-          <div className="border border-slate-300 rounded-lg p-3.5 bg-white break-inside-avoid">
-            <div className="flex justify-between items-center mb-1.5 border-b border-slate-100 pb-1">
-              <h5 className="text-[11px] font-bold text-slate-900 uppercase font-mono">
-                A. Market Sizing &amp; Competitive Moat
-              </h5>
-              <span className="text-[9.5px] font-mono text-slate-500 uppercase">
-                Agent: MarketAnalyst
-              </span>
-            </div>
-            <div className="text-[10.5px] text-slate-700 leading-relaxed space-y-1">
-              {agentStates.market.finding.finding.split('\n').filter(Boolean).map((line, i) => (
-                <p key={i}>
-                  <BoldText text={line} />
-                </p>
-              ))}
-            </div>
-          </div>
-        )}
+        <AgentFindingCard
+          title="A. Market Sizing & Competitive Moat"
+          agentName="MarketAnalyst"
+          findingObj={agentStates.market?.finding}
+        />
 
-        {agentStates.competitor?.finding?.finding && (
-          <div className="border border-slate-300 rounded-lg p-3.5 bg-white break-inside-avoid">
-            <div className="flex justify-between items-center mb-1.5 border-b border-slate-100 pb-1">
-              <h5 className="text-[11px] font-bold text-slate-900 uppercase font-mono">
-                B. Competitive Landscape &amp; Barriers to Entry
-              </h5>
-              <span className="text-[9.5px] font-mono text-slate-500 uppercase">
-                Agent: CompetitorScout
-              </span>
-            </div>
-            <div className="text-[10.5px] text-slate-700 leading-relaxed space-y-1">
-              {agentStates.competitor.finding.finding.split('\n').filter(Boolean).map((line, i) => (
-                <p key={i}>
-                  <BoldText text={line} />
-                </p>
-              ))}
-            </div>
-          </div>
-        )}
+        <AgentFindingCard
+          title="B. Competitive Landscape & Barriers to Entry"
+          agentName="CompetitorScout"
+          findingObj={agentStates.competitor?.finding}
+        />
 
-        {agentStates.financial?.finding?.finding && (
-          <div className="border border-slate-300 rounded-lg p-3.5 bg-white break-inside-avoid">
-            <div className="flex justify-between items-center mb-1.5 border-b border-slate-100 pb-1">
-              <h5 className="text-[11px] font-bold text-slate-900 uppercase font-mono">
-                C. Financial Model, Unit Economics &amp; Runway
-              </h5>
-              <span className="text-[9.5px] font-mono text-slate-500 uppercase">
-                Agent: FinancialModeler
-              </span>
-            </div>
-            <div className="text-[10.5px] text-slate-700 leading-relaxed space-y-1">
-              {agentStates.financial.finding.finding.split('\n').filter(Boolean).map((line, i) => (
-                <p key={i}>
-                  <BoldText text={line} />
-                </p>
-              ))}
-            </div>
-          </div>
-        )}
+        <AgentFindingCard
+          title="C. Financial Model, Unit Economics & Runway"
+          agentName="FinancialModeler"
+          findingObj={agentStates.financial?.finding}
+        />
 
-        {agentStates.risk?.finding?.finding && (
-          <div className="border border-slate-300 rounded-lg p-3.5 bg-white break-inside-avoid">
-            <div className="flex justify-between items-center mb-1.5 border-b border-slate-100 pb-1">
-              <h5 className="text-[11px] font-bold text-slate-900 uppercase font-mono">
-                D. Devil's Advocate Critique &amp; Vulnerability Audit
-              </h5>
-              <span className="text-[9.5px] font-mono text-slate-500 uppercase">
-                Agent: DevilsAdvocate
-              </span>
-            </div>
-            <div className="text-[10.5px] text-slate-700 leading-relaxed space-y-1">
-              {agentStates.risk.finding.finding.split('\n').filter(Boolean).map((line, i) => (
-                <p key={i}>
-                  <BoldText text={line} />
-                </p>
-              ))}
-            </div>
-          </div>
-        )}
+        <AgentFindingCard
+          title="D. Devil's Advocate Critique & Vulnerability Audit"
+          agentName="DevilsAdvocate"
+          findingObj={agentStates.risk?.finding}
+        />
       </div>
 
       {/* ── COMMITTEE DEBATE LOG + SIGN-OFF ── */}
@@ -269,14 +320,21 @@ export function PrintableReport({
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 font-mono text-[9.5px] uppercase">
                   <th className="py-2 px-3 w-[22%]">Dimension</th>
-                  <th className="py-2 px-3 w-[14%]">Alignment</th>
+                  <th className="py-2 px-3 w-[16%]">Alignment</th>
                   <th className="py-2 px-3">Deliberation &amp; Resolution</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {debatePoints.map((pt, i) => (
                   <tr key={i}>
-                    <td className="py-2 px-3 font-semibold text-slate-900 align-top">{pt.topic}</td>
+                    <td className="py-2 px-3 align-top">
+                      <div className="font-semibold text-slate-900">{pt.topic}</div>
+                      {Array.isArray(pt.agentsInvolved) && pt.agentsInvolved.length > 0 && (
+                        <div className="text-[8.5px] font-mono uppercase text-slate-500 mt-0.5">
+                          {pt.agentsInvolved.join(', ')}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2 px-3 font-mono text-[9.5px] align-top">
                       {pt.agreement ? (
                         <span className="text-emerald-700 font-bold uppercase">Consensus</span>
@@ -284,7 +342,9 @@ export function PrintableReport({
                         <span className="text-rose-700 font-bold uppercase">Tension</span>
                       )}
                     </td>
-                    <td className="py-2 px-3 text-slate-700 leading-relaxed">{pt.note || 'Synthesized across agent findings.'}</td>
+                    <td className="py-2 px-3 text-slate-700 leading-relaxed">
+                      {pt.note || 'Synthesized across agent findings.'}
+                    </td>
                   </tr>
                 ))}
               </tbody>
