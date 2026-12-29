@@ -3,6 +3,17 @@ import bcrypt from 'bcryptjs';
 import { UserStore } from '../models/UserStore.js';
 import { generateToken, authenticateToken } from '../middleware/auth.js';
 
+function sanitizeUser(user) {
+  if (!user) return null;
+  const plain = typeof user.toObject === 'function' ? user.toObject() : user;
+  const { password, ...safeUser } = plain;
+  return safeUser;
+}
+
+function normalizeEmail(email = '') {
+  return String(email).toLowerCase().trim();
+}
+
 export function createAuthRouter() {
   const router = express.Router();
 
@@ -10,8 +21,9 @@ export function createAuthRouter() {
   router.post('/register', async (req, res) => {
     try {
       const { name, email, password, organization, role } = req.body;
+      const cleanEmail = normalizeEmail(email);
 
-      if (!name || !email || !password) {
+      if (!name?.trim() || !cleanEmail || !password) {
         return res.status(400).json({ error: 'Name, email, and password are required.' });
       }
 
@@ -19,7 +31,7 @@ export function createAuthRouter() {
         return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
       }
 
-      const existing = await UserStore.findByEmail(email);
+      const existing = await UserStore.findByEmail(cleanEmail);
       if (existing) {
         return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
       }
@@ -28,15 +40,15 @@ export function createAuthRouter() {
       const hashedPassword = await bcrypt.hash(password, salt);
 
       const user = await UserStore.createUser({
-        name,
-        email,
+        name: name.trim(),
+        email: cleanEmail,
         password: hashedPassword,
-        organization: organization || 'Institutional Syndicate',
+        organization: (organization || '').trim() || 'Institutional Syndicate',
         role: role || 'General Partner',
       });
 
-      const token = generateToken(user);
-      const { password: _, ...safeUser } = user;
+      const safeUser = sanitizeUser(user);
+      const token = generateToken(safeUser);
 
       return res.status(201).json({
         message: 'Account successfully registered.',
@@ -56,14 +68,15 @@ export function createAuthRouter() {
   router.post('/login', async (req, res) => {
     try {
       const { email, password } = req.body;
+      const cleanEmail = normalizeEmail(email);
 
-      if (!email || !password) {
+      if (!cleanEmail || !password) {
         return res.status(400).json({ error: 'Email and password are required.' });
       }
 
-      const user = await UserStore.findByEmail(email);
+      const user = await UserStore.findByEmail(cleanEmail);
       if (!user) {
-        return res.status(401).json({ error: 'Invalid credentials. User not found.' });
+        return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
       if (!user.password) {
@@ -77,8 +90,8 @@ export function createAuthRouter() {
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
-      const token = generateToken(user);
-      const { password: _, ...safeUser } = user;
+      const safeUser = sanitizeUser(user);
+      const token = generateToken(safeUser);
 
       return res.json({
         message: 'Successfully authenticated.',
@@ -100,7 +113,6 @@ export function createAuthRouter() {
         return res.status(400).json({ error: 'Google credential token is missing.' });
       }
 
-      // Verify Google ID token with Google's tokeninfo endpoint
       let payload = null;
       try {
         const verifyRes = await fetch(
@@ -118,31 +130,36 @@ export function createAuthRouter() {
         return res.status(400).json({ error: 'Invalid Google credential token.' });
       }
 
-      const email = payload.email.toLowerCase().trim();
+      const isEmailVerified = payload.email_verified === true || payload.email_verified === 'true';
+      if (!isEmailVerified) {
+        return res.status(400).json({ error: 'Google account email is not verified.' });
+      }
+
+      if (process.env.GOOGLE_CLIENT_ID && payload.aud !== process.env.GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ error: 'Google token audience mismatch.' });
+      }
+
+      const email = normalizeEmail(payload.email);
       let user = await UserStore.findByEmail(email);
 
       if (!user) {
-        // Create new user from Google profile
         user = await UserStore.createUser({
           name: payload.name || payload.given_name || 'Verified Partner',
-          email: email,
+          email,
           googleId: payload.sub,
           avatar: payload.picture || null,
           organization: 'Apex Syndicate',
           role: 'Investment Director',
         });
-      } else {
-        // Update user's avatar or googleId if missing
-        if (!user.googleId || !user.avatar) {
-          user = await UserStore.updateUser(user._id || user.id, {
-            googleId: payload.sub,
-            avatar: payload.picture || user.avatar,
-          });
-        }
+      } else if (!user.googleId || !user.avatar) {
+        user = await UserStore.updateUser((user._id || user.id).toString(), {
+          googleId: user.googleId || payload.sub,
+          avatar: user.avatar || payload.picture || null,
+        });
       }
 
-      const token = generateToken(user);
-      const { password: _, ...safeUser } = user;
+      const safeUser = sanitizeUser(user);
+      const token = generateToken(safeUser);
 
       return res.json({
         message: 'Google authentication successful.',
@@ -159,7 +176,7 @@ export function createAuthRouter() {
   router.get('/me', authenticateToken, (req, res) => {
     return res.json({
       authenticated: true,
-      user: req.user,
+      user: sanitizeUser(req.user),
     });
   });
 
@@ -179,15 +196,18 @@ export function createAuthRouter() {
 
       const updatedUser = await UserStore.updateUser(userId, {
         name: name.trim(),
-        organization: (organization || '').trim(),
-        role: role || 'General Partner',
+        organization:
+          typeof organization === 'string'
+            ? organization.trim()
+            : (req.user.organization || ''),
+        role: role || req.user.role || 'General Partner',
       });
 
       if (!updatedUser) {
         return res.status(404).json({ error: 'User not found.' });
       }
 
-      const { password: _, ...safeUser } = updatedUser;
+      const safeUser = sanitizeUser(updatedUser);
       const token = generateToken(safeUser);
 
       return res.json({
