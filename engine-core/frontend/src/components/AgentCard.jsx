@@ -118,6 +118,23 @@ export const AGENT_THEMES = {
   },
 };
 
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'your', 'about',
+  'vs', 'of', 'in', 'on', 'at', 'to', 'by', 'is', 'are', 'html', 'htm',
+  'php', 'asp', 'aspx', 'index', 'article', 'company', 'report', 'news',
+]);
+
+function extractPathWords(url = '') {
+  try {
+    return new URL(url).pathname
+      .toLowerCase()
+      .split(/[\/\-_.,]+/)
+      .filter((w) => w.length >= 3 && !STOP_WORDS.has(w) && !/^\d+$/.test(w));
+  } catch {
+    return [];
+  }
+}
+
 export function getUniqueSourceLabels(sources = []) {
   const hosts = sources.map((src) => {
     const rawUrl = src?.url || src?.label || '';
@@ -130,25 +147,36 @@ export function getUniqueSourceLabels(sources = []) {
     }
   });
 
-  const counts = {};
-  hosts.forEach((h) => {
-    counts[h] = (counts[h] || 0) + 1;
+  const groups = {};
+  hosts.forEach((h, i) => {
+    if (!groups[h]) groups[h] = [];
+    groups[h].push(i);
   });
 
-  return sources.map((src, i) => {
-    const host = hosts[i];
-    if (counts[host] <= 1) return host;
+  const labels = [...hosts];
 
-    let suffix = '';
-    try {
-      const parts = new URL(src.url).pathname.split('/').filter(Boolean);
-      suffix = (parts[parts.length - 1] || '').replace(/[-_]+/g, ' ').slice(0, 14);
-    } catch {
-      const words = String(src?.label || src?.title || '').split(/\s+/).filter(Boolean);
-      suffix = words[words.length - 1] || `${i + 1}`;
-    }
-    return suffix ? `${host} · ${suffix}` : `${host} #${i + 1}`;
+  Object.entries(groups).forEach(([host, indices]) => {
+    if (indices.length <= 1) return;
+
+    const wordLists = indices.map((idx) => extractPathWords(sources[idx]?.url));
+    const docFreq = {};
+    wordLists.forEach((words) => {
+      new Set(words).forEach((w) => {
+        docFreq[w] = (docFreq[w] || 0) + 1;
+      });
+    });
+
+    indices.forEach((idx, pos) => {
+      const uniqueWord = wordLists[pos].find((w) => docFreq[w] === 1);
+      if (uniqueWord && uniqueWord.length <= 14) {
+        labels[idx] = `${host} · ${uniqueWord}`;
+      } else {
+        labels[idx] = `${host} (${pos + 1})`;
+      }
+    });
   });
+
+  return labels;
 }
 
 // Render **bold** and *italic* markdown markers cleanly, stripping stray tavily_ IDs
