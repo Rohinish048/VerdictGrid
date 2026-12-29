@@ -33,6 +33,8 @@ const normalizeNewlines = (str = '') =>
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/\(\s+/g, '(')
     .replace(/\s+\)/g, ')')
+    // Force inline bold section labels (e.g. "...quickly. **Retention & Churn:**") onto a new line
+    .replace(/([.!?])\s+(?=\*\*[A-Z][^*]{1,40}:\*\*)/g, '$1\n')
     .trim();
 
 const STOP_WORDS = new Set([
