@@ -169,7 +169,8 @@ export function getUniqueSourceLabels(sources = []) {
     indices.forEach((idx, pos) => {
       const uniqueWord = wordLists[pos].find((w) => docFreq[w] === 1);
       if (uniqueWord && uniqueWord.length <= 14) {
-        labels[idx] = `${host} · ${uniqueWord}`;
+        const shortHost = host.replace(/\.(com|org|net)$/i, '');
+        labels[idx] = `${shortHost} · ${uniqueWord}`;
       } else {
         labels[idx] = `${host} (${pos + 1})`;
       }
@@ -245,13 +246,6 @@ export function AgentCard({ agentKey, state, onClick }) {
       whileTap={{ scale: 0.98 }}
       className={`bg-white dark:bg-[#060b19] border-t-4 ${theme.borderTop} border-x border-b border-slate-200 dark:border-white/10 rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between space-y-3 sm:space-y-4 shadow-sm ${theme.hoverBorder} hover:shadow-xl transition-all relative overflow-hidden group cursor-pointer text-left`}
     >
-      {/* Hover prompt overlay in top right for desktop */}
-      <div className="hidden sm:block absolute top-3.5 right-3.5 opacity-0 group-hover:opacity-100 transition-opacity">
-        <span className="inline-flex items-center gap-1 text-[10px] font-telemetry-sm font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/10 px-2 py-0.5 rounded-md border border-slate-200 dark:border-white/10 shadow-sm">
-          Expand <ArrowUpRight className="w-3 h-3" />
-        </span>
-      </div>
-
       <div className="space-y-2.5 sm:space-y-3">
         {/* Top Badges */}
         <div className="flex items-center justify-between gap-1">
@@ -270,9 +264,15 @@ export function AgentCard({ agentKey, state, onClick }) {
             Tap to View <ArrowUpRight className="w-2.5 h-2.5" />
           </span>
 
-          <span className="hidden sm:inline font-telemetry-sm text-[11px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-2 py-0.5 rounded-full border border-slate-200 dark:border-white/10">
-            AI Specialist
-          </span>
+          {/* Desktop: AI Specialist swaps cleanly into Expand ↗ on hover */}
+          <div className="hidden sm:grid place-items-center shrink-0">
+            <span className="col-start-1 row-start-1 font-telemetry-sm text-[11px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-white/5 px-2 py-0.5 rounded-full border border-slate-200 dark:border-white/10 transition-all duration-200 group-hover:opacity-0 group-hover:scale-95">
+              AI Specialist
+            </span>
+            <span className="col-start-1 row-start-1 inline-flex items-center gap-1 text-[10px] font-telemetry-sm font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/80 px-2.5 py-0.5 rounded-full border border-cyan-200 dark:border-cyan-500/40 shadow-sm opacity-0 scale-95 transition-all duration-200 group-hover:opacity-100 group-hover:scale-100">
+              Expand <ArrowUpRight className="w-3 h-3" />
+            </span>
+          </div>
         </div>
 
         {/* Title & Desc */}
