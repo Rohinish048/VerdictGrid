@@ -153,10 +153,10 @@ export function PrintableReport({
   const isModerate = scoreNum >= 6 && scoreNum < 8;
 
   const convictionLabel = isHighConviction
-    ? 'HIGH CONVICTION (PROCEED TO TERM SHEET)'
+    ? 'HIGH CONVICTION — PROCEED TO TERM SHEET'
     : isModerate
-    ? 'MODERATE CONVICTION (REVISE TERMS / CONDITIONAL)'
-    : 'LOW CONVICTION (PASS / MONITOR)';
+      ? 'MODERATE CONVICTION — REVISE TERMS'
+      : 'LOW CONVICTION — PASS / MONITOR';
 
   const currentDate = new Date().toLocaleDateString('en-US', {
     month: 'long',
@@ -169,11 +169,11 @@ export function PrintableReport({
 
   const subScoreItems = subScores
     ? [
-        { label: 'Market Sizing', value: subScores.market },
-        { label: 'Moat Strength', value: subScores.moat },
-        { label: 'Unit Economics', value: subScores.unitEconomics },
-        { label: 'Risk Profile', value: subScores.riskSafety },
-      ].filter((item) => typeof item.value === 'number')
+      { label: 'Market Sizing', value: subScores.market },
+      { label: 'Moat Strength', value: subScores.moat },
+      { label: 'Unit Economics', value: subScores.unitEconomics },
+      { label: 'Risk Profile', value: subScores.riskSafety },
+    ].filter((item) => typeof item.value === 'number')
     : [];
 
   return (
