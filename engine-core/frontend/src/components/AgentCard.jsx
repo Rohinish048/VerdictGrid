@@ -118,16 +118,38 @@ export const AGENT_THEMES = {
   },
 };
 
-// Render **bold** markdown markers cleanly as <strong> elements
+function formatSourceLabel(src) {
+  const raw = String(src?.label || src?.title || src?.url || '').trim();
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      return new URL(raw).hostname.replace(/^www\./, '');
+    } catch {
+      return raw.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+    }
+  }
+  return raw;
+}
+
+// Render **bold** and *italic* markdown markers cleanly, stripping stray tavily_ IDs
 function renderBoldText(text = '') {
   if (!text || typeof text !== 'string') return text;
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const cleaned = text
+    .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
+    .replace(/\btavily_\d+_\d+\b/gi, '');
+  const parts = cleaned.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
         <strong key={idx} className="font-bold text-slate-900 dark:text-white">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={idx} className="italic text-slate-900 dark:text-slate-100">
+          {part.slice(1, -1)}
+        </em>
       );
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
@@ -249,7 +271,7 @@ export function AgentCard({ agentKey, state, onClick }) {
 
               <div className="pt-0.5 flex flex-wrap items-center gap-1 sm:gap-1.5">
                 {sources.length > 0
-                  ? sources.slice(0, 2).map((src, idx) => (
+                  ? sources.slice(0, 3).map((src, idx) => (
                       <a
                         key={src.id || `${src.url}-${idx}`}
                         href={src.url}
@@ -259,11 +281,11 @@ export function AgentCard({ agentKey, state, onClick }) {
                         className="inline-flex items-center gap-1 bg-white dark:bg-white/10 hover:bg-cyan-50 dark:hover:bg-cyan-950/50 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold border border-cyan-200 dark:border-cyan-500/30 shadow-2xs transition-colors max-w-[120px] sm:max-w-[145px]"
                       >
                         <span className="font-bold shrink-0">[{idx + 1}]</span>
-                        <span className="truncate">{src.label}</span>
+                        <span className="truncate">{formatSourceLabel(src)}</span>
                         <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-70" />
                       </a>
                     ))
-                  : cleanEvidence.slice(0, 2).map((chunk, idx) => (
+                  : cleanEvidence.slice(0, 3).map((chunk, idx) => (
                       <span
                         key={idx}
                         className="bg-white dark:bg-white/10 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold border border-cyan-200 dark:border-cyan-500/30 shadow-2xs truncate max-w-[110px] sm:max-w-[140px]"
