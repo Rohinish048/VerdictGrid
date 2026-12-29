@@ -8,6 +8,27 @@ function isValidObjectId(id) {
   return typeof id === 'string' && mongoose.Types.ObjectId.isValid(id) && !id.startsWith('case_');
 }
 
+function mergeDotNotation(target, updateData) {
+  const result = { ...target };
+
+  for (const [key, value] of Object.entries(updateData || {})) {
+    if (key.includes('.')) {
+      const parts = key.split('.');
+      let cursor = result;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const part = parts[i];
+        cursor[part] = cursor[part] && typeof cursor[part] === 'object' ? { ...cursor[part] } : {};
+        cursor = cursor[part];
+      }
+      cursor[parts[parts.length - 1]] = value;
+    } else {
+      result[key] = value;
+    }
+  }
+
+  return result;
+}
+
 export const CaseStore = {
   async createCase(data) {
     if (mongoose.connection.readyState === 1) {
@@ -33,14 +54,15 @@ export const CaseStore = {
       targetRaise: data.targetRaise || null,
       status: 'pending',
       findings: {
-        market: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending' },
-        competitor: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending' },
-        financial: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending' },
-        risk: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending' },
+        market: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending', traceability: 'unverified', sources: [] },
+        competitor: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending', traceability: 'unverified', sources: [] },
+        financial: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending', traceability: 'unverified', sources: [] },
+        risk: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending', traceability: 'unverified', sources: [] },
       },
+      sources: [],
       debatePoints: [],
       verdict: null,
-      metrics: { latencyMs: 0 },
+      metrics: { latencyMs: 0, sourcesCount: 0 },
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -65,8 +87,7 @@ export const CaseStore = {
 
     const existing = memoryStore.get(id) || { _id: id };
     const merged = {
-      ...existing,
-      ...updateData,
+      ...mergeDotNotation(existing, updateData),
       updatedAt: new Date(),
     };
     memoryStore.set(id, merged);

@@ -4,6 +4,10 @@ import User from './User.js';
 // In-Memory Storage Cache fallback for offline / disconnected DB modes
 const userMemoryStore = new Map();
 
+function isValidUserId(id) {
+  return typeof id === 'string' && mongoose.Types.ObjectId.isValid(id) && !id.startsWith('usr_');
+}
+
 export const UserStore = {
   async findByEmail(email) {
     const normalizedEmail = (email || '').toLowerCase().trim();
@@ -24,7 +28,7 @@ export const UserStore = {
   },
 
   async findById(id) {
-    if (mongoose.connection.readyState === 1 && !id.startsWith('usr_')) {
+    if (mongoose.connection.readyState === 1 && isValidUserId(id)) {
       try {
         const doc = await User.findById(id).select('-password');
         if (doc) return doc.toObject();
@@ -53,6 +57,10 @@ export const UserStore = {
         userMemoryStore.set(obj._id, obj);
         return obj;
       } catch (err) {
+        // Never fall back to memory on duplicate email — let auth route handle 409/conflict
+        if (err.code === 11000) {
+          throw err;
+        }
         console.warn('[UserStore] MongoDB createUser failed, fallback to memory:', err.message);
       }
     }
@@ -76,10 +84,10 @@ export const UserStore = {
 
   async updateUser(id, updateData) {
     let updatedObj = null;
-    if (mongoose.connection.readyState === 1 && !id.startsWith('usr_')) {
+    if (mongoose.connection.readyState === 1 && isValidUserId(id)) {
       try {
         const doc = await User.findByIdAndUpdate(id, updateData, {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }).select('-password');
         if (doc) {

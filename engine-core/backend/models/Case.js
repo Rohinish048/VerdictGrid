@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 const SourceSubSchema = new mongoose.Schema(
   {
+    id: { type: String, default: '' },
+    agent: { type: String, default: '' },
     url: { type: String, required: true },
     label: { type: String, default: '' },
     verified: { type: Boolean, default: true },
@@ -15,8 +17,19 @@ const FindingSubSchema = new mongoose.Schema(
     confidence: { type: String, enum: ['high', 'medium', 'low'], default: 'medium' },
     evidence: [{ type: String }],
     verdictTag: { type: String, default: 'Neutral' },
+    traceability: { type: String, enum: ['verified', 'unverified'], default: 'unverified' },
     groundingFailed: { type: Boolean, default: false },
     sources: { type: [SourceSubSchema], default: [] },
+  },
+  { _id: false }
+);
+
+const SubScoresSchema = new mongoose.Schema(
+  {
+    market: { type: Number, min: 0, max: 10, default: null },
+    moat: { type: Number, min: 0, max: 10, default: null },
+    unitEconomics: { type: Number, min: 0, max: 10, default: null },
+    riskSafety: { type: Number, min: 0, max: 10, default: null },
   },
   { _id: false }
 );
@@ -40,6 +53,7 @@ const CaseSchema = new mongoose.Schema(
       financial: { type: FindingSubSchema, default: () => ({}) },
       risk: { type: FindingSubSchema, default: () => ({}) },
     },
+    sources: { type: [SourceSubSchema], default: [] },
     debatePoints: [
       {
         topic: String,
@@ -50,6 +64,7 @@ const CaseSchema = new mongoose.Schema(
     ],
     verdict: {
       score: { type: Number, min: 0, max: 10, default: null },
+      subScores: { type: SubScoresSchema, default: null },
       recommendation: { type: String, default: null },
       reasoning: { type: String, default: null },
       cardSummary: { type: String, default: null },
@@ -58,6 +73,7 @@ const CaseSchema = new mongoose.Schema(
       retrievalRelevanceAvg: Number,
       fallbackRate: Number,
       latencyMs: Number,
+      sourcesCount: Number,
     },
   },
   { timestamps: true }
