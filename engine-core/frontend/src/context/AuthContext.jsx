@@ -6,18 +6,26 @@ const AuthContext = createContext(null);
 const TOKEN_KEY = 'verdictgrid_auth_token';
 const USER_KEY = 'verdictgrid_auth_user';
 
+function readCachedUser() {
+  try {
+    const saved = localStorage.getItem(USER_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children, googleEnabled = false }) {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || null);
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(USER_KEY);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState(readCachedUser);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(() => !!localStorage.getItem(TOKEN_KEY));
+
+  // Optimistic load: only block with a spinner if we have a token but NO cached user
+  const [isLoading, setIsLoading] = useState(() => {
+    const hasToken = !!localStorage.getItem(TOKEN_KEY);
+    const hasUser = !!readCachedUser();
+    return hasToken && !hasUser;
+  });
 
   // Synchronize state with localStorage
   const setSession = (newToken, newUser) => {
@@ -46,34 +54,50 @@ export function AuthProvider({ children, googleEnabled = false }) {
     }
   };
 
-  // Verify active JWT token with backend on mount
+  // Verify active JWT token with backend silently in the background on mount
   useEffect(() => {
     let isMounted = true;
     const savedToken = localStorage.getItem(TOKEN_KEY);
-    if (!savedToken) return;
+    if (!savedToken) {
+      setIsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
 
     fetch(`${API_BASE_URL}/api/auth/me`, {
       headers: {
         Authorization: `Bearer ${savedToken}`,
       },
+      signal: controller.signal,
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (res) => {
         if (!isMounted) return;
+        // Only clear session if the server explicitly rejects the token
+        if (res.status === 401 || res.status === 403) {
+          setSession(null, null);
+          return;
+        }
+        if (!res.ok) {
+          // Temporary server/cold-start error — keep cached session intact
+          return;
+        }
+        const data = await res.json();
         if (data?.user) {
           setUser(data.user);
           localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-        } else {
-          setToken(null);
-          setUser(null);
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_KEY);
         }
       })
       .catch((err) => {
-        console.warn('[AuthContext] Verification offline:', err.message);
+        if (err.name === 'AbortError') {
+          console.warn('[AuthContext] Session check timed out; keeping cached session.');
+        } else {
+          console.warn('[AuthContext] Verification offline:', err.message);
+        }
       })
       .finally(() => {
+        clearTimeout(timeoutId);
         if (isMounted) {
           setIsLoading(false);
         }
@@ -81,6 +105,8 @@ export function AuthProvider({ children, googleEnabled = false }) {
 
     return () => {
       isMounted = false;
+      clearTimeout(timeoutId);
+      controller.abort();
     };
   }, []);
 
