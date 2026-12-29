@@ -57,13 +57,18 @@ function computeWeightedScore(subScores, findings = {}) {
     const unitEconomics = clamp(subScores.unitEconomics);
     const riskSafety = clamp(subScores.riskSafety);
 
-    const raw =
-      market * 0.25 +
-      moat * 0.22 +
-      unitEconomics * 0.35 +
-      riskSafety * 0.18;
+    // Non-compensatory Weighted Generalized Power Mean (p = -3):
+    // Balanced elite deals stay at their true average (~8.3+),
+    // while a fatal flaw in ANY single pillar naturally drags the score down.
+    const p = -3;
+    const weightedPowerSum =
+      0.25 * Math.pow(market, p) +
+      0.22 * Math.pow(moat, p) +
+      0.35 * Math.pow(unitEconomics, p) +
+      0.18 * Math.pow(riskSafety, p);
 
-    return Math.round(Math.max(1.0, Math.min(9.5, raw)) * 10) / 10;
+    const score = Math.pow(weightedPowerSum, 1 / p);
+    return Math.round(Math.max(1.0, Math.min(9.5, score)) * 10) / 10;
   }
 
   // Fallback only if LLM omitted subScores
