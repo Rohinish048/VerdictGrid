@@ -4,13 +4,14 @@ import {
   Key, ShieldCheck, Lock, LogOut, Edit, Save, CheckCircle2,
   User, Building, Briefcase, Zap, Radar, FileText, BarChart3,
   Clock, TrendingUp, AlertCircle, CheckCircle, Loader2, History,
-  ChevronRight,
+  ChevronRight, Trash2, AlertTriangle,
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 
-const ROLES = [
+const BASE_ROLES = [
   'General Partner',
   'Managing Partner',
+  'Investment Director',
   'Principal',
   'Venture Associate',
   'Limited Partner',
@@ -51,17 +52,26 @@ function StatusBadge({ status }) {
 export function ProfileView({ onNavigate, refreshKey = 0 }) {
   const { user, token, logout, updateUser } = useAuth();
 
+  const roleOptions =
+    user?.role && !BASE_ROLES.includes(user.role)
+      ? [user.role, ...BASE_ROLES]
+      : BASE_ROLES;
+
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState(null);
+
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingProfile, setDeletingProfile] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
+
   const [form, setForm] = useState({
     name: user?.name || '',
     organization: user?.organization || '',
     role: user?.role || 'General Partner',
   });
 
-  // Keep form synced whenever user updates from AuthContext
   useEffect(() => {
     setForm({
       name: user?.name || '',
@@ -70,7 +80,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
     });
   }, [user]);
 
-  // Real data state
   const [cases, setCases] = useState([]);
   const [stats, setStats] = useState({ total: 0, done: 0, avgScore: null });
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -84,8 +93,8 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
       try {
         const headers = token ? { Authorization: `Bearer ${token}` } : {};
         const [casesRes, statsRes] = await Promise.all([
-          fetch(`${API}/cases?limit=20`, { headers }),
-          fetch(`${API}/cases/stats`, { headers }),
+          fetch(`${API}/cases?limit=20`, { headers, cache: 'no-store' }),
+          fetch(`${API}/cases/stats`, { headers, cache: 'no-store' }),
         ]);
 
         if (!cancelled) {
@@ -98,7 +107,7 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
             setStats(data);
           }
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) setHistoryError('Could not reach the backend. Is the server running?');
       } finally {
         if (!cancelled) setLoadingHistory(false);
@@ -161,16 +170,8 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
         role: form.role,
       };
 
-      // Update AuthContext state immediately
       if (typeof updateUser === 'function') {
-        updateUser(updatedUser);
-      } else {
-        // Fallback: persist in localStorage if updateUser isn't wired yet
-        try {
-          localStorage.setItem('user', JSON.stringify(updatedUser));
-        } catch {
-          // ignore storage errors
-        }
+        updateUser(updatedUser, data.token || null);
       }
 
       setForm({
@@ -186,6 +187,30 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
       setSaveError(err.message || 'Could not save profile changes.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteProfile = async () => {
+    setDeletingProfile(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`${API}/auth/profile`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to delete account.');
+      }
+
+      setConfirmDeleteOpen(false);
+      logout();
+      if (onNavigate) onNavigate('home');
+    } catch (err) {
+      setDeleteError(err.message || 'Could not delete account. Please try again.');
+    } finally {
+      setDeletingProfile(false);
     }
   };
 
@@ -243,8 +268,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
 
         {/* ── Left: Identity Card ── */}
         <div className="lg:col-span-4 space-y-5">
-
-          {/* Avatar + identity */}
           <div className="bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 rounded-2xl shadow-sm overflow-hidden">
             <div className="h-1.5 bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-500" />
             <div className="p-6 flex flex-col items-center text-center space-y-4">
@@ -270,7 +293,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                 </div>
               </div>
 
-              {/* Security badges */}
               <div className="w-full space-y-2.5 pt-3 border-t border-slate-100 dark:border-white/10">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500 dark:text-slate-400 font-telemetry-sm font-semibold">Auth Method</span>
@@ -297,7 +319,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
             </div>
           </div>
 
-          {/* Sign out */}
           <button
             type="button"
             onClick={() => {
@@ -314,7 +335,7 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
         {/* ── Right: Details + Stats + History ── */}
         <div className="lg:col-span-8 space-y-6">
 
-          {/* Activity stats — real data */}
+          {/* Activity stats */}
           <div className="grid grid-cols-3 gap-4">
             {statCards.map(({ label, value, icon: IconComp, color, accent, bg }) => (
               <div key={label} className="bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 rounded-2xl shadow-sm relative overflow-hidden p-4 text-center hover:border-indigo-300 dark:hover:border-cyan-500/40 transition-all">
@@ -328,27 +349,40 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
             ))}
           </div>
 
-          {/* Edit profile card */}
+          {/* Account Details Card */}
           <div className="bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 rounded-2xl shadow-sm overflow-hidden">
             <div className="h-1 bg-gradient-to-r from-cyan-400 to-indigo-500" />
             <div className="p-6 sm:p-8">
-              <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center justify-between gap-2 mb-6 flex-wrap">
                 <h4 className="font-headline-md text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                   <User className="w-5 h-5 text-indigo-600 dark:text-cyan-400" />
                   Account Details
                 </h4>
                 {!editing ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSaveError(null);
-                      setEditing(true);
-                    }}
-                    className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-50 dark:bg-white/5 hover:bg-indigo-50 dark:hover:bg-white/10 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-white font-bold text-xs rounded-xl transition-all cursor-pointer"
-                  >
-                    <Edit className="w-3.5 h-3.5" />
-                    Edit
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSaveError(null);
+                        setEditing(true);
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-50 dark:bg-white/5 hover:bg-indigo-50 dark:hover:bg-white/10 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-white font-bold text-xs rounded-xl transition-all cursor-pointer"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setConfirmDeleteOpen(true);
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Profile
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex gap-2">
                     <button
@@ -391,7 +425,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
               )}
 
               <div className="space-y-5">
-                {/* Full Name */}
                 <div>
                   <label className="font-telemetry-sm text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">Full Name</label>
                   {editing ? (
@@ -405,14 +438,12 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                   )}
                 </div>
 
-                {/* Email — read only */}
                 <div>
                   <label className="font-telemetry-sm text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">Email Address</label>
                   <p className="text-sm font-semibold text-indigo-600 dark:text-cyan-400">{user?.email || '—'}</p>
                   <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">Email cannot be changed after registration.</p>
                 </div>
 
-                {/* Firm */}
                 <div>
                   <label className="font-telemetry-sm text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">Firm / Syndicate</label>
                   {editing ? (
@@ -426,7 +457,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                   )}
                 </div>
 
-                {/* Role */}
                 <div>
                   <label className="font-telemetry-sm text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">Role</label>
                   {editing ? (
@@ -434,7 +464,7 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                       <Briefcase className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <select name="role" value={form.role} onChange={handleChange}
                         className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-[#090e1c] border-2 border-slate-200 dark:border-white/15 focus:border-indigo-500 dark:focus:border-cyan-400 rounded-xl text-sm text-slate-900 dark:text-white outline-none transition-all appearance-none cursor-pointer">
-                        {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                        {roleOptions.map((r) => <option key={r} value={r}>{r}</option>)}
                       </select>
                     </div>
                   ) : (
@@ -469,8 +499,8 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                       setLoadingHistory(true);
                       setHistoryError(null);
                       Promise.all([
-                        fetch(`${API}/cases?limit=20`, { headers }),
-                        fetch(`${API}/cases/stats`, { headers }),
+                        fetch(`${API}/cases?limit=20`, { headers, cache: 'no-store' }),
+                        fetch(`${API}/cases/stats`, { headers, cache: 'no-store' }),
                       ]).then(async ([casesRes, statsRes]) => {
                         if (casesRes.ok) setCases((await casesRes.json()).cases || []);
                         if (statsRes.ok) setStats(await statsRes.json());
@@ -488,7 +518,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                 </span>
               </h4>
 
-              {/* Loading */}
               {loadingHistory && (
                 <div className="flex items-center justify-center gap-2 py-10 text-slate-400 dark:text-slate-500 text-sm">
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -496,7 +525,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                 </div>
               )}
 
-              {/* Error */}
               {!loadingHistory && historyError && (
                 <div className="flex items-center gap-2 py-6 text-rose-500 dark:text-rose-400 text-xs font-semibold">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -504,7 +532,6 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                 </div>
               )}
 
-              {/* Empty */}
               {!loadingHistory && !historyError && cases.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-10 text-slate-400 dark:text-slate-500 text-sm gap-2">
                   <FileText className="w-8 h-8 opacity-30" />
@@ -515,25 +542,21 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                 </div>
               )}
 
-              {/* Case list */}
               {!loadingHistory && !historyError && cases.length > 0 && (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1 custom-scrollbar">
                   {cases.map((c, idx) => (
-                    <button
+                    <a
                       key={c._id || idx}
-                      type="button"
-                      onClick={() => onNavigate && onNavigate('warroom')}
+                      href={c._id ? `#/dossiers/${c._id}` : '#/dossiers'}
                       className="w-full flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] hover:bg-indigo-50 dark:hover:bg-white/[0.07] border border-slate-100 dark:border-white/[0.06] hover:border-indigo-200 dark:hover:border-cyan-500/30 transition-all text-left group"
                     >
-                      {/* Timeline dot */}
                       <div className="mt-0.5 w-7 h-7 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center shrink-0 shadow-sm text-white">
                         <Radar className="w-3.5 h-3.5" />
                       </div>
 
-                      {/* Info */}
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug line-clamp-2 group-hover:text-indigo-700 dark:group-hover:text-cyan-300 transition-colors">
-                          {c.idea || 'Untitled analysis'}
+                          {c.startupName ? `${c.startupName} — ${c.idea || ''}` : (c.idea || 'Untitled analysis')}
                         </p>
                         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                           <StatusBadge status={c.status} />
@@ -551,7 +574,7 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
                       </div>
 
                       <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-indigo-400 dark:group-hover:text-cyan-400 transition-colors shrink-0 mt-0.5" />
-                    </button>
+                    </a>
                   ))}
                 </div>
               )}
@@ -582,9 +605,65 @@ export function ProfileView({ onNavigate, refreshKey = 0 }) {
               </button>
             </div>
           </div>
-
         </div>
       </div>
+
+      {/* Delete Profile Confirmation Modal */}
+      {confirmDeleteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#060b19] border border-rose-200 dark:border-rose-500/40 rounded-2xl shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-500/40 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-headline-sm text-base font-extrabold text-slate-900 dark:text-white">
+                  Delete Profile Permanently?
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  This will permanently remove your account (<strong className="text-slate-900 dark:text-slate-200">{user?.email}</strong>) and all <strong className="text-rose-600 dark:text-rose-400">{stats.total} saved case{stats.total !== 1 ? 's' : ''}</strong> from the database. This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            {deleteError && (
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-500/30 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingProfile}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-4 py-2 bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingProfile}
+                onClick={handleDeleteProfile}
+                className="flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-60"
+              >
+                {deletingProfile ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Yes, Delete Everything
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

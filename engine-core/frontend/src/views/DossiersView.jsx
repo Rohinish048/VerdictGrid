@@ -13,27 +13,20 @@ const normalizeNewlines = (str = '') =>
   String(str)
     .replace(/\\n/g, '\n')
     .replace(/\\r/g, '')
-    // Remove zero-width / invisible unicode junk
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    // Remove raw Tavily source references & IDs
     .replace(/\s*\(\s*Source:\s*tavily_[^)]+\)/gi, '')
     .replace(/\s*\[\s*Source:\s*tavily_[^\]]+\]/gi, '')
     .replace(/\btavily_\d+_\d+\b/gi, '')
-    // Remove Unicode lenticular brackets 【...】 (filled or empty) and fullwidth brackets ［...］
     .replace(/\s*【[^】]*】/g, '')
     .replace(/\s*［\s*］/g, '')
-    // Remove empty ASCII bracket/brace/paren shells (preserves markdown [text](url))
     .replace(/\s*\[\s*\]/g, '')
     .replace(/\s*\(\s*\)/g, '')
     .replace(/\s*\{\s*\}/g, '')
-    // Remove stray dagger citations like [1†source] or †source
     .replace(/\s*\[?\d*†[^\s\]】)]*[\]】)]?/g, '')
-    // Clean up double spaces and stray spaces before punctuation
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/\(\s+/g, '(')
     .replace(/\s+\)/g, ')')
-    // Force inline bold section labels (e.g. "...quickly. **Retention & Churn:**") onto a new line
     .replace(/([.!?])\s+(?=\*\*[A-Z][^*]{1,40}:\*\*)/g, '$1\n')
     .trim();
 
@@ -98,36 +91,61 @@ function getUniqueSourceLabels(sources = []) {
   return labels;
 }
 
-function buildRadarData(selectedDeal) {
-  if (!selectedDeal?.agentStates) {
+function getNormalizedAgentStates(deal) {
+  if (deal?.agentStates && Object.keys(deal.agentStates).length > 0) {
+    return deal.agentStates;
+  }
+  const findings = deal?.findings || {};
+  const normalized = {};
+  for (const key of ['market', 'competitor', 'financial', 'risk']) {
+    if (findings[key]?.finding) {
+      normalized[key] = { status: 'done', finding: findings[key] };
+    }
+  }
+  return normalized;
+}
+
+function buildRadarData(selectedDeal, agentStates) {
+  const score = Math.min(100, Math.max(0, Math.round(parseFloat(selectedDeal?.verdict?.score ?? selectedDeal?.score ?? 0) * 10)));
+  const sub = selectedDeal?.verdict?.subScores;
+
+  // Prefer calibrated subScores directly from Synthesizer so Radar Chart matches the true verdict
+  if (sub && typeof sub === 'object' && sub.market != null && sub.riskSafety != null) {
+    const toPct = (v) => Math.min(100, Math.max(0, Math.round((Number(v) || 0) * 10)));
+    return [
+      { subject: 'Market Sizing', A: toPct(sub.market), fullMark: 100 },
+      { subject: 'Moat Strength', A: toPct(sub.moat), fullMark: 100 },
+      { subject: 'Unit Economics', A: toPct(sub.unitEconomics), fullMark: 100 },
+      { subject: 'Risk Profile', A: toPct(sub.riskSafety), fullMark: 100 },
+      { subject: 'Conviction', A: score, fullMark: 100 },
+    ];
+  }
+
+  // Fallback for legacy cases or Demo Deal without subScores
+  if (!agentStates || Object.keys(agentStates).length === 0) {
     return [
       { subject: 'Market Sizing', A: 75, fullMark: 100 },
       { subject: 'Moat Strength', A: 70, fullMark: 100 },
       { subject: 'Unit Economics', A: 65, fullMark: 100 },
       { subject: 'Risk Profile', A: 80, fullMark: 100 },
-      { subject: 'Conviction', A: 85, fullMark: 100 },
+      { subject: 'Conviction', A: score || 85, fullMark: 100 },
     ];
   }
 
-  const score = parseFloat(selectedDeal?.verdict?.score || 7) * 10;
   const confScore = (c, fallback) =>
-    c === 'high' ? 88 : c === 'medium' ? 68 : c === 'low' ? 45 : fallback;
-
-  const marketConf = confScore(selectedDeal.agentStates.market?.finding?.confidence?.toLowerCase(), 70);
-  const competitorConf = confScore(selectedDeal.agentStates.competitor?.finding?.confidence?.toLowerCase(), 68);
-  const financialConf = confScore(selectedDeal.agentStates.financial?.finding?.confidence?.toLowerCase(), 65);
-  const riskConf = confScore(selectedDeal.agentStates.risk?.finding?.confidence?.toLowerCase(), 65);
+    c === 'high' ? 85 : c === 'medium' ? 68 : c === 'low' ? 45 : fallback;
 
   return [
-    { subject: 'Market Sizing', A: marketConf, fullMark: 100 },
-    { subject: 'Moat Strength', A: competitorConf, fullMark: 100 },
-    { subject: 'Unit Economics', A: financialConf, fullMark: 100 },
-    { subject: 'Risk Profile', A: riskConf, fullMark: 100 },
-    { subject: 'Conviction', A: Math.min(99, score), fullMark: 100 },
+    { subject: 'Market Sizing', A: confScore(agentStates.market?.finding?.confidence?.toLowerCase(), 70), fullMark: 100 },
+    { subject: 'Moat Strength', A: confScore(agentStates.competitor?.finding?.confidence?.toLowerCase(), 68), fullMark: 100 },
+    { subject: 'Unit Economics', A: confScore(agentStates.financial?.finding?.confidence?.toLowerCase(), 65), fullMark: 100 },
+    { subject: 'Risk Profile', A: confScore(agentStates.risk?.finding?.confidence?.toLowerCase(), 65), fullMark: 100 },
+    { subject: 'Conviction', A: score, fullMark: 100 },
   ];
 }
 
 function parseCompanyName(selectedDeal) {
+  if (selectedDeal?.startupName) return selectedDeal.startupName;
   const idea = selectedDeal?.idea || '';
   const explicitMatch = idea.match(/(?:Company|Startup|Name|Project):\s*([^\n\r,]+)/i);
   if (explicitMatch?.[1]) return explicitMatch[1].trim();
@@ -157,6 +175,17 @@ function getShortVerdict(text = '') {
     return `${sentences[0].trim()} ${sentences[1].trim()}`;
   }
   return text;
+}
+
+function getVerdictTagStyle(tag = '') {
+  const lower = String(tag).toLowerCase();
+  if (lower.includes('critical') || lower.includes('high risk') || lower.includes('pass')) {
+    return 'bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/40';
+  }
+  if (lower.includes('cautious') || lower.includes('manual') || lower.includes('neutral')) {
+    return 'bg-amber-50 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/40';
+  }
+  return 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40';
 }
 
 function renderRichText(text = '') {
@@ -207,6 +236,7 @@ function AgentFindingPanel({ agentState, label, colorClass }) {
 
   const sources = Array.isArray(finding?.sources) ? finding.sources : [];
   const uniqueLabels = getUniqueSourceLabels(sources);
+  const tagStyle = getVerdictTagStyle(finding.verdictTag);
 
   return (
     <div className={`border-l-4 ${colorClass} bg-white dark:bg-[#060b19] border border-slate-200 dark:border-white/10 p-4 sm:p-5 rounded-r-2xl shadow-sm space-y-3`}>
@@ -224,7 +254,7 @@ function AgentFindingPanel({ agentState, label, colorClass }) {
               Model Estimate
             </span>
           )}
-          <span className="font-telemetry-sm text-[10px] font-extrabold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/40 uppercase">
+          <span className={`font-telemetry-sm text-[10px] font-extrabold px-2 py-0.5 rounded border uppercase ${tagStyle}`}>
             {finding.verdictTag || 'Validated'}
           </span>
         </div>
@@ -288,33 +318,53 @@ export function DossiersView({
   };
 
   const companyName = parseCompanyName(activeDeal);
-  const dealScore = activeDeal?.score || activeDeal?.verdict?.score || 0;
+  const dealScore = activeDeal?.verdict?.score ?? activeDeal?.score ?? 0;
   const dealSector = activeDeal?.sector || 'Technology & AI';
+  const dealStage = activeDeal?.stage || 'Seed / Series A';
+  const dealRaise = activeDeal?.targetRaise || activeDeal?.raise || 'Not specified';
   const verdict = activeDeal?.verdict;
   const debatePoints = activeDeal?.debatePoints || [];
-  const agentStates = activeDeal?.agentStates || {};
+  const agentStates = getNormalizedAgentStates(activeDeal);
 
-  const radarData = buildRadarData(activeDeal);
-  const scoreNum = parseFloat(dealScore);
+  const radarData = buildRadarData(activeDeal, agentStates);
+  const scoreNum = parseFloat(dealScore) || 0;
   const scorePercent = Math.min(100, Math.round(scoreNum * 10));
 
   const recommendation = verdict?.recommendation || 'Pending Review';
   const reasoning = verdict?.reasoning || 'Full analysis pending.';
   const shortReasoning = getShortVerdict(reasoning);
 
+  const isHighConviction = scoreNum >= 7.5;
+  const isConditional = scoreNum >= 6.0 && scoreNum < 7.5;
+  const isHold = scoreNum >= 4.5 && scoreNum < 6.0;
+
+  const badgeLabel = isHighConviction
+    ? 'HIGH CONVICTION'
+    : isConditional
+      ? 'CONDITIONAL'
+      : isHold
+        ? 'HOLD / CAUTION'
+        : 'PASS / HIGH RISK';
+
+  const recTextColor = isHighConviction
+    ? 'text-emerald-400'
+    : isConditional
+      ? 'text-amber-400'
+      : 'text-rose-400';
+
   const handlePrint = () => {
-  downloadDossierPdf({
-    companyName,
-    sector: dealSector,
-    stage: activeDeal?.stage || 'Seed / Series A',
-    raise: activeDeal?.raise || 'Not specified',
-    score: dealScore,
-    verdict,
-    debatePoints,
-    agentStates,
-    idea: activeDeal?.idea || '',
-  });
-};
+    downloadDossierPdf({
+      companyName,
+      sector: dealSector,
+      stage: dealStage,
+      raise: dealRaise,
+      score: scoreNum.toFixed(1),
+      verdict,
+      debatePoints,
+      agentStates,
+      idea: activeDeal?.idea || '',
+    });
+  };
 
   if (!activeDeal) {
     return (
@@ -373,6 +423,7 @@ export function DossiersView({
               const activeKey = String(activeDeal?._id || activeDeal?.id || '');
               const isCurrent = (activeKey && activeKey === dealKey) || (!activeKey && activeDeal?.name === deal.name);
               const labelName = parseCompanyName(deal);
+              const pillScore = Number(deal.verdict?.score ?? deal.score ?? 0).toFixed(1);
               return (
                 <button
                   key={dealKey || deal.name}
@@ -385,7 +436,7 @@ export function DossiersView({
                 >
                   <span className="truncate max-w-[130px]">{labelName}</span>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${isCurrent ? 'bg-indigo-700 text-indigo-100' : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-400'}`}>
-                    {deal.score}/10
+                    {pillScore}/10
                   </span>
                 </button>
               );
@@ -411,7 +462,7 @@ export function DossiersView({
               {companyName}
             </h2>
             <span className="text-xs font-telemetry-sm text-slate-500 dark:text-slate-400">
-              {dealSector} · {activeDeal?.isDemo ? 'Demo Benchmark Case' : 'Full AI Research Dossier'}
+              {dealSector} · {dealStage} · {activeDeal?.isDemo ? 'Demo Benchmark Case' : 'Full AI Research Dossier'}
             </span>
           </div>
 
@@ -454,20 +505,20 @@ export function DossiersView({
                 <span className="font-telemetry-sm text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                   Conviction Score
                 </span>
-                <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full border ${scoreNum >= 8
+                <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-full border ${isHighConviction
                   ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/80 border-emerald-200 dark:border-emerald-500/40'
-                  : scoreNum >= 6
+                  : isConditional
                     ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/80 border-amber-200 dark:border-amber-500/40'
                     : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/80 border-rose-200 dark:border-rose-500/40'
                   }`}>
-                  {scoreNum >= 8 ? 'HIGH CONVICTION' : scoreNum >= 6 ? 'MODERATE' : 'CAUTION'}
+                  {badgeLabel}
                 </span>
               </div>
 
               <div className="flex items-baseline space-x-2">
-                <span className={`font-headline-lg text-5xl font-black text-transparent bg-clip-text ${scoreNum >= 8
+                <span className={`font-headline-lg text-5xl font-black text-transparent bg-clip-text ${isHighConviction
                   ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 dark:from-emerald-400 dark:via-teal-400 dark:to-cyan-400'
-                  : scoreNum >= 6
+                  : isConditional
                     ? 'bg-gradient-to-r from-amber-500 to-orange-500'
                     : 'bg-gradient-to-r from-rose-500 to-red-500'
                   }`}>
@@ -478,9 +529,9 @@ export function DossiersView({
 
               <div className="w-full bg-slate-200/80 dark:bg-black/50 h-2.5 rounded-full overflow-hidden p-0.5">
                 <div
-                  className={`h-full rounded-full transition-all duration-700 ${scoreNum >= 8
+                  className={`h-full rounded-full transition-all duration-700 ${isHighConviction
                     ? 'bg-gradient-to-r from-cyan-500 via-emerald-500 to-teal-500 shadow-[0_0_8px_#10b981]'
-                    : scoreNum >= 6
+                    : isConditional
                       ? 'bg-gradient-to-r from-amber-400 to-orange-500'
                       : 'bg-gradient-to-r from-rose-400 to-red-500'
                     }`}
@@ -488,7 +539,7 @@ export function DossiersView({
                 />
               </div>
 
-              {/* Clean Radar Chart */}
+              {/* Clean Radar Chart (plotted from calibrated subScores) */}
               <div className="w-full h-56 pt-2">
                 <ResponsiveContainer width="100%" height="100%">
                   <RadarChart cx="50%" cy="50%" outerRadius="68%" data={radarData}>
@@ -513,7 +564,7 @@ export function DossiersView({
                 <div>
                   <span className="text-slate-400 dark:text-slate-500 block">Agents Validated:</span>
                   <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                    {Object.values(agentStates).filter((a) => a?.status === 'done').length}/4 Complete
+                    {Object.values(agentStates).filter((a) => a?.status === 'done' || a?.finding?.finding).length}/4 Complete
                   </span>
                 </div>
                 <div>
@@ -533,7 +584,7 @@ export function DossiersView({
               </div>
 
               <div className="space-y-1.5">
-                <span className="text-emerald-400 font-bold text-xs font-telemetry-sm uppercase tracking-wide">{recommendation}</span>
+                <span className={`${recTextColor} font-bold text-xs font-telemetry-sm uppercase tracking-wide`}>{recommendation}</span>
                 <p className="text-slate-300 text-xs leading-relaxed font-sans">{shortReasoning}</p>
               </div>
 
@@ -727,9 +778,9 @@ export function DossiersView({
       <PrintableReport
         companyName={companyName}
         sector={dealSector}
-        stage={activeDeal?.stage || 'Seed / Series A'}
-        raise={activeDeal?.raise || 'Not specified'}
-        score={dealScore}
+        stage={dealStage}
+        raise={dealRaise}
+        score={scoreNum.toFixed(1)}
         verdict={verdict}
         debatePoints={debatePoints}
         agentStates={agentStates}

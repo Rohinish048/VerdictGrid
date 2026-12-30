@@ -50,7 +50,50 @@ function trimAtSentenceBoundary(text, maxLen, minLen = 120) {
 }
 
 /**
- * Computes final score strictly from the 4 explicit sub-scores (1.0-9.5)
+ * Deterministically calibrates raw LLM sub-scores using objective boolean underwriting flags
+ * so LLM float drift can never mask fatal risk or unit-economics flaws.
+ */
+function calibrateSubScores(rawSubScores, flags = {}) {
+  if (!rawSubScores || typeof rawSubScores !== 'object') return null;
+
+  const clamp = (n) => Math.max(1.0, Math.min(9.5, Number(n) || 5.5));
+  const f = flags && typeof flags === 'object' ? flags : {};
+
+  let market = clamp(rawSubScores.market);
+  let moat = clamp(rawSubScores.moat);
+  let unitEconomics = clamp(rawSubScores.unitEconomics);
+  let riskSafety = clamp(rawSubScores.riskSafety);
+
+  // Risk & Governance ceilings
+  if (f.hasImminentInsolvency) {
+    riskSafety = Math.min(riskSafety, 3.0);
+  }
+  if (f.hasActiveRegulatoryBreach && f.hasSevereConcentration) {
+    riskSafety = Math.min(riskSafety, 4.2);
+  } else if (f.hasActiveRegulatoryBreach || f.hasSevereConcentration) {
+    riskSafety = Math.min(riskSafety, 5.2);
+  }
+
+  // Unit Economics ceilings
+  if (f.hasNegativeGrossMargin) {
+    unitEconomics = Math.min(unitEconomics, 2.8);
+  }
+  if (f.hasMisleadingDeckMath && f.hasSteepValuation) {
+    unitEconomics = Math.min(unitEconomics, 5.5);
+  } else if (f.hasMisleadingDeckMath || f.hasSteepValuation) {
+    unitEconomics = Math.min(unitEconomics, 6.2);
+  }
+
+  return {
+    market: Math.round(market * 10) / 10,
+    moat: Math.round(moat * 10) / 10,
+    unitEconomics: Math.round(unitEconomics * 10) / 10,
+    riskSafety: Math.round(riskSafety * 10) / 10,
+  };
+}
+
+/**
+ * Computes final score strictly from the 4 calibrated sub-scores (1.0-9.5)
  * using a non-compensatory Weighted Generalized Power Mean (p = -3).
  */
 function computeWeightedScore(subScores, findings = {}) {
@@ -113,7 +156,7 @@ function buildFallbackCardSummary(details, idea = '') {
   const cleanIdea = cleanText(idea);
   const base = `${details.companyName} (${details.stage}, ${details.sector}) is raising ${details.targetRaise || 'TBD'}.`;
   if (!cleanIdea) return base;
-  const remaining = Math.max(0, 360 - base.length - 1);
+  const remaining = Math.max(0, 290 - base.length - 1);
   if (remaining < 40) return base;
   return `${base} ${trimAtSentenceBoundary(cleanIdea, remaining, 40)}`;
 }
@@ -147,7 +190,14 @@ Agent Research Findings:
 Your task:
 1. Identify 1-2 CONSENSUS points where multiple agents agree (e.g., "All 3 agents flag strong market timing")
 2. Identify 1 TENSION point where agents have conflicting views (e.g., "Financial Modeler sees margin compression risk while Market Analyst sees pricing power")
-3. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings. DO NOT artificially hedge or cluster strong companies around 7.0:
+3. Extract objective boolean underwriting flags inside a top-level "riskFlags" object based STRICTLY on facts in the pitch and agent findings (true ONLY if explicitly evidenced, otherwise false):
+  - "hasSevereConcentration": true if >50% of ARR/revenue comes from 1-3 customers or a single contract renewal threatens >30% of ARR.
+  - "hasActiveRegulatoryBreach": true if the startup is currently violating data-residency, healthcare, financial, or licensing laws (e.g., DPDP, UAE health-data, HIPAA, GDPR, RBI).
+  - "hasImminentInsolvency": true if cash runway is <6 months with heavy burn or negative unit economics.
+  - "hasNegativeGrossMargin": true if gross margin is <= 0%.
+  - "hasMisleadingDeckMath": true if the Financial Modeler flags that founder-claimed payback, LTV/CAC, or unit math contradicts the actual CAC vs ACV/margin numbers.
+  - "hasSteepValuation": true if pre-money valuation exceeds 20x ARR.
+4. Score each of the 4 dimensions independently inside "subScores" on a strict 1.0–9.5 scale based on the actual numbers in the agent findings. DO NOT artificially hedge or cluster strong companies around 7.0:
   - "market" (TAM size, growth rate, urgency of pain):
     - 8.5–9.5: Large/expanding market ($1B+ or >12% CAGR), urgent hair-on-fire buyer pain.
     - 7.0–8.4: Solid addressable market with steady growth.
@@ -161,19 +211,19 @@ Your task:
   - "unitEconomics" (gross margin, LTV/CAC, NDR, churn, payback, runway):
     - 8.5–9.5: Elite — >=80% gross margin, <12 mo payback, LTV/CAC >=4.5x, NDR >=115% or <1% monthly churn, >=18 mo runway.
     - 7.0–8.4: Strong — 70–79% margin, 12–18 mo payback, healthy growth/runway.
-    - 5.0–6.9: Mixed — missing key metrics, steep valuation (>25x ARR), or misleading payback math.
+    - 5.0–6.9: Mixed — missing key metrics, steep valuation (>20x ARR), or misleading payback math.
     - 1.0–4.9: Broken — negative margins, heavy burn, <6 mo runway, or terrible retention.
   - "riskSafety" (higher score = safer; standard sector risks are NOT fatal):
     - 8.0–9.0: Only normal, manageable startup risks (incumbent competition, standard API/compliance work, typical scaling risk).
     - 6.5–7.9: Notable but solvable risks requiring routine diligence.
-    - 4.5–6.4: Serious red flags (high customer concentration >50%, active compliance violation, misleading deck math).
-    - 1.0–4.4: Existential risk (imminent insolvency / <4 mo runway, unviable regulatory ban).
-4. Write a final VERDICT with a clear recommendation and a concise 4-sentence reasoning paragraph (strictly 650–800 characters total, ~100–125 words) following this flow:
+    - 3.5–5.2: Severe red flags (customer concentration >50%, active regulatory/data-residency breach, misleading deck math).
+    - 1.0–3.4: Existential risk (imminent insolvency / <4 mo runway, unviable regulatory ban).
+5. Write a final VERDICT with a clear recommendation and a concise 4-sentence reasoning paragraph (strictly 650–800 characters total, ~100–125 words) following this flow:
   - Sentence 1: Core thesis, market context, and traction.
   - Sentence 2: Unit economics (margins, LTV/CAC, churn, or payback) from the Financial Modeler.
   - Sentence 3: Primary risk or tension flagged by the Risk Assessor / Competitor Scout.
   - Sentence 4: Specific condition, metric, or milestone to verify before committing capital.
-5. Also include a "cardSummary" string inside "verdict": write exactly 3 crisp, COMPLETE sentences totaling 330–390 characters (~52–60 words) so it naturally fills 4 lines on a Deal Flow card. Cover the startup's stage, core product, key metrics (ARR/GMV, margin, churn/NDR, or repeat rate), and raise/valuation or primary risk. Every sentence must be grammatically complete and end cleanly with a period. Do not leave unfinished thoughts, filler, or ellipses.
+6. Also include a "cardSummary" string inside "verdict": write exactly 2 crisp, COMPLETE sentences totaling 240–290 characters (~38–44 words) so it fits cleanly within 4 lines on a Deal Flow card. Cover stage, core product, key metrics (ARR/GMV, margin, churn/NDR), and raise or primary risk. Every sentence must end cleanly with a period. No filler, no ellipsis.
 
 The verdict must be written for a sophisticated non-technical investor. Reference actual numbers and named factors from the agent findings. Avoid all generic VC jargon or repetitive phrasing.
 
@@ -185,7 +235,7 @@ ${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
           {
             role: 'system',
             content:
-              'You are the Managing Partner of a top Venture Capital firm. Synthesize the 4 agent findings into a decisive, specific, plain-English investment verdict. Use the full 1.0–9.5 scoring range faithfully: reward genuinely top-quartile SaaS metrics with 8.5+ sub-scores and penalize broken economics or severe traps harshly.',
+              'You are the Managing Partner of a top Venture Capital firm. Synthesize the 4 agent findings into a decisive, specific, plain-English investment verdict. Extract boolean riskFlags accurately and use the full 1.0–9.5 scoring range faithfully.',
           },
           { role: 'user', content: prompt },
         ],
@@ -195,11 +245,14 @@ ${SYNTHESIZER_JSON_SCHEMA_INSTRUCTION}
 
       const result = JSON.parse(response.choices[0].message.content);
       const rawSubScores = result.subScores || result.verdict?.subScores || null;
+      const riskFlags = result.riskFlags || result.verdict?.riskFlags || {};
+      const calibratedSubScores = calibrateSubScores(rawSubScores, riskFlags);
 
-      // Compute final score deterministically from the 4 sub-scores
+      // Compute final score deterministically from the 4 calibrated sub-scores
       if (result.verdict) {
-        result.verdict.subScores = rawSubScores;
-        result.verdict.score = computeWeightedScore(rawSubScores, findings);
+        result.verdict.subScores = calibratedSubScores;
+        result.verdict.riskFlags = riskFlags;
+        result.verdict.score = computeWeightedScore(calibratedSubScores, findings);
         result.verdict.recommendation = getRecommendationForScore(result.verdict.score);
       }
 

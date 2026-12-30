@@ -3,6 +3,7 @@ import { runCompetitorScout } from '../agents/competitorScout.js';
 import { runFinancialModeler } from '../agents/financialModeler.js';
 import { runRiskAssessor } from '../agents/riskAssessor.js';
 import { runSynthesizer } from '../agents/synthesizer.js';
+import { parsePitchDetails } from '../agents/parsePitchDetails.js';
 import { CaseStore } from '../models/CaseStore.js';
 
 function resolveFindingText(raw) {
@@ -79,34 +80,61 @@ export async function executePitchGraph(caseId, idea, io) {
 
   try {
     const startTime = Date.now();
-    await CaseStore.updateCase(caseId, { status: 'running' });
+    const details = parsePitchDetails(idea);
 
-    // 1. Parallel Agent Execution with incremental MongoDB persistence
+    await CaseStore.updateCase(caseId, {
+      status: 'running',
+      startupName: details.companyName,
+      sector: details.sector,
+      stage: details.stage,
+      targetRaise: details.targetRaise,
+    });
+
+    // 1. Parallel Agent Execution with per-agent isolation & incremental MongoDB persistence
     const runAgentWithEvents = async (name, runner) => {
       emitToRoom('agent:start', { agent: name });
-      const rawFinding = await runner(idea, (step, detail) => {
-        emitToRoom('agent:step', { agent: name, step, detail });
-      });
+      try {
+        const rawFinding = await runner(idea, (step, detail) => {
+          emitToRoom('agent:step', { agent: name, step, detail });
+        });
 
-      const normalizedText = resolveFindingText(rawFinding);
-      const sources = extractSourcesFromFinding(name, rawFinding, normalizedText);
-      const finding = {
-        ...(rawFinding && typeof rawFinding === 'object' ? rawFinding : {}),
-        finding: normalizedText,
-        verdictTag: rawFinding?.verdictTag || 'Neutral',
-        confidence: rawFinding?.confidence || 'medium',
-        sources,
-        traceability: sources.length > 0 ? 'verified' : 'unverified',
-        groundingFailed: rawFinding?.groundingFailed ?? (normalizedText.length === 0 || sources.length === 0),
-      };
+        const normalizedText = resolveFindingText(rawFinding);
+        const sources = extractSourcesFromFinding(name, rawFinding, normalizedText);
+        const finding = {
+          ...(rawFinding && typeof rawFinding === 'object' ? rawFinding : {}),
+          finding: normalizedText,
+          verdictTag: rawFinding?.verdictTag || 'Neutral',
+          confidence: rawFinding?.confidence || 'medium',
+          sources,
+          traceability: sources.length > 0 ? 'verified' : 'unverified',
+          groundingFailed: rawFinding?.groundingFailed ?? (normalizedText.length === 0 || sources.length === 0),
+        };
 
-      // Save each agent immediately so polling fills cards one-by-one as they finish
-      await CaseStore.updateCase(caseId, {
-        [`findings.${name}`]: finding,
-      }).catch((err) => console.warn(`[Incremental save failed for ${name}]:`, err.message));
+        await CaseStore.updateCase(caseId, {
+          [`findings.${name}`]: finding,
+        }).catch((err) => console.warn(`[Incremental save failed for ${name}]:`, err.message));
 
-      emitToRoom('agent:done', { agent: name, finding });
-      return finding;
+        emitToRoom('agent:done', { agent: name, finding });
+        return finding;
+      } catch (agentErr) {
+        console.error(`[Agent ${name} failed for Case ${caseId}]:`, agentErr.message);
+        const degradedFinding = {
+          finding: `**Agent Interrupted:** The ${name} agent encountered a runtime error (${agentErr.message}). Re-run analysis to refresh this pillar.`,
+          verdictTag: 'Needs Manual Review',
+          confidence: 'low',
+          evidence: [],
+          sources: [],
+          traceability: 'unverified',
+          groundingFailed: true,
+        };
+
+        await CaseStore.updateCase(caseId, {
+          [`findings.${name}`]: degradedFinding,
+        }).catch(() => {});
+
+        emitToRoom('agent:done', { agent: name, finding: degradedFinding });
+        return degradedFinding;
+      }
     };
 
     const [market, competitor, financial, risk] = await Promise.all([
@@ -135,26 +163,39 @@ export async function executePitchGraph(caseId, idea, io) {
     });
 
     const latencyMs = Date.now() - startTime;
+    const metrics = {
+      latencyMs,
+      sourcesCount: allSources.length,
+    };
 
-    // 3. Persist Final Dossier
+    // 3. Persist Final Dossier (including parsed startup metadata + top-level score)
     const updatedCase = await CaseStore.updateCase(caseId, {
       status: 'done',
+      startupName: details.companyName,
+      sector: details.sector,
+      stage: details.stage,
+      targetRaise: details.targetRaise,
+      score: synthesisResult.verdict?.score,
       findings,
       debatePoints: synthesisResult.debatePoints,
       verdict: synthesisResult.verdict,
       sources: allSources,
-      'metrics.latencyMs': latencyMs,
-      'metrics.sourcesCount': allSources.length,
+      metrics,
     });
 
     const finalReport = updatedCase || {
       id: caseId,
       status: 'done',
+      startupName: details.companyName,
+      sector: details.sector,
+      stage: details.stage,
+      targetRaise: details.targetRaise,
+      score: synthesisResult.verdict?.score,
       findings,
       debatePoints: synthesisResult.debatePoints,
       verdict: synthesisResult.verdict,
       sources: allSources,
-      metrics: { latencyMs, sourcesCount: allSources.length },
+      metrics,
     };
 
     emitToRoom('report:ready', { verdict: synthesisResult.verdict, report: finalReport });

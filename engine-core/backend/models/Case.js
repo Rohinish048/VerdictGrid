@@ -34,6 +34,18 @@ const SubScoresSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const RiskFlagsSchema = new mongoose.Schema(
+  {
+    hasSevereConcentration: { type: Boolean, default: false },
+    hasActiveRegulatoryBreach: { type: Boolean, default: false },
+    hasImminentInsolvency: { type: Boolean, default: false },
+    hasNegativeGrossMargin: { type: Boolean, default: false },
+    hasMisleadingDeckMath: { type: Boolean, default: false },
+    hasSteepValuation: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
 const CaseSchema = new mongoose.Schema(
   {
     userId: { type: String, default: null, index: true }, // tracks which user ran this analysis
@@ -42,6 +54,7 @@ const CaseSchema = new mongoose.Schema(
     sector: { type: String, default: null },
     stage: { type: String, default: null },
     targetRaise: { type: String, default: null },
+    score: { type: Number, min: 0, max: 10, default: null },
     status: {
       type: String,
       enum: ['pending', 'running', 'done', 'failed'],
@@ -65,6 +78,7 @@ const CaseSchema = new mongoose.Schema(
     verdict: {
       score: { type: Number, min: 0, max: 10, default: null },
       subScores: { type: SubScoresSchema, default: null },
+      riskFlags: { type: RiskFlagsSchema, default: null },
       recommendation: { type: String, default: null },
       reasoning: { type: String, default: null },
       cardSummary: { type: String, default: null },
@@ -78,5 +92,7 @@ const CaseSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+CaseSchema.index({ userId: 1, createdAt: -1 });
 
 export default mongoose.models.Case || mongoose.model('Case', CaseSchema);

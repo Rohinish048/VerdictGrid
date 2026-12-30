@@ -1,7 +1,8 @@
+import 'dotenv/config';
 import jwt from 'jsonwebtoken';
 import { UserStore } from '../models/UserStore.js';
 
-const JWT_SECRET =
+export const JWT_SECRET =
   process.env.JWT_SECRET ||
   (process.env.NODE_ENV === 'production'
     ? null
@@ -16,6 +17,26 @@ function sanitizeUser(user) {
   const plain = typeof user.toObject === 'function' ? user.toObject() : user;
   const { password, ...safeUser } = plain;
   return safeUser;
+}
+
+/**
+ * Single source of truth for extracting authenticated userId from Bearer JWT.
+ * Returns string userId if valid, or null if missing/expired/invalid.
+ */
+export function extractUserId(req) {
+  try {
+    const authHeader = req.headers['authorization'];
+    const token =
+      authHeader && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : null;
+    if (!token) return null;
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const id = decoded?.id || decoded?._id || decoded?.userId || decoded?.sub || null;
+    return id ? String(id) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function authenticateToken(req, res, next) {
@@ -34,16 +55,20 @@ export async function authenticateToken(req, res, next) {
     decoded = jwt.verify(token, JWT_SECRET);
   } catch (err) {
     return res.status(401).json({
-      error: err.name === 'TokenExpiredError' ? 'Session expired. Please sign in again.' : 'Invalid authentication token.',
+      error:
+        err.name === 'TokenExpiredError'
+          ? 'Session expired. Please sign in again.'
+          : 'Invalid authentication token.',
     });
   }
 
-  if (!decoded?.id) {
+  const userId = decoded?.id || decoded?._id || decoded?.userId || decoded?.sub;
+  if (!userId) {
     return res.status(401).json({ error: 'Invalid token payload.' });
   }
 
   try {
-    const user = await UserStore.findById(decoded.id);
+    const user = await UserStore.findById(String(userId));
     if (!user) {
       return res.status(401).json({ error: 'Invalid or expired session. User not found.' });
     }

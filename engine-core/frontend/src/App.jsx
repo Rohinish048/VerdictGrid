@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation, useParams } from 'react-router-dom';
 import { Header } from './components/Header.jsx';
 import { Footer } from './components/Footer.jsx';
@@ -35,6 +35,10 @@ function getActiveTabFromPath(pathname) {
   return TAB_TO_PATH[segment] ? segment : 'home';
 }
 
+function getCasesCacheKey(userId) {
+  return userId ? `verdictgrid_completed_cases_${userId}` : null;
+}
+
 function parseCompanyName(idea = '') {
   if (!idea) return 'Startup Case';
   const explicitMatch = idea.match(/(?:Company|Startup|Name):\s*([^\n\r,]+)/i);
@@ -47,12 +51,39 @@ function parseCompanyName(idea = '') {
 }
 
 function parseRaise(idea = '') {
-  const raisingMatch = idea.match(/rais(?:ing|e)\s+(?:[$₹]|USD|INR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore)?)/i);
+  const stageParenRaise = idea.match(
+    /(?:Pre[-\s]?Seed|Seed|Series\s+[A-D])\s*\(\s*([$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i
+  );
+  if (stageParenRaise?.[1]) return stageParenRaise[1].trim();
+
+  const raisingMatch = idea.match(
+    /rais(?:ing|e)\s+(?:[$₹€]|USD|INR|EUR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i
+  );
   if (raisingMatch?.[0]) {
     return raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
   }
-  const currencyMatch = idea.match(/(?:[$₹]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
+  const currencyMatch = idea.match(/(?:[$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
   return currencyMatch ? currencyMatch[0].trim() : null;
+}
+
+function getCaseStatusAndBadge(score, recommendation = '') {
+  const s = parseFloat(score) || 0;
+  const r = String(recommendation || '').toLowerCase();
+
+  let status = 'Diligence Complete';
+  if (r.includes('pass') || s < 4.5) status = 'Passed';
+  else if (r.includes('hold') || s < 6.0) status = 'Hold — Diligence';
+  else if (r.includes('conditional') || s < 7.5) status = 'Conditional';
+  else if (r.includes('invest') || s >= 7.5) status = 'Term Sheet Active';
+
+  const badgeColor =
+    s >= 7.5
+      ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40'
+      : s >= 6.0
+        ? 'bg-amber-50 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/40'
+        : 'bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/40';
+
+  return { status, badgeColor };
 }
 
 function ProtectedRoute({ isAuthenticated, children }) {
@@ -99,7 +130,7 @@ function DossiersRoute({
 
 export default function App() {
   const { isAuthenticated, isLoading, token, user } = useAuth();
-  const currentUserId = user?._id || user?.id || null;
+  const currentUserId = user?._id || user?.id ? String(user._id || user.id) : null;
   useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -120,11 +151,13 @@ export default function App() {
     }
   });
   const [selectedDeal, setSelectedDeal] = useState(null);
+  const [completedCases, setCompletedCases] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState(null);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [warRoomResetKey, setWarRoomResetKey] = useState(0);
 
+  // Persist active War Room case across reloads
   useEffect(() => {
     try {
       if (caseId) {
@@ -149,39 +182,46 @@ export default function App() {
     }
   }, [currentCaseIdea]);
 
-  const [completedCases, setCompletedCases] = useState(() => {
-    try {
-      const saved = localStorage.getItem('verdictgrid_completed_cases');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
+  // Persist completedCases strictly under a user-scoped key (prevents cross-account bleed)
   useEffect(() => {
+    const cacheKey = getCasesCacheKey(currentUserId);
+    if (!isAuthenticated || !cacheKey) return;
     try {
-      localStorage.setItem('verdictgrid_completed_cases', JSON.stringify(completedCases));
+      localStorage.setItem(cacheKey, JSON.stringify(completedCases));
     } catch (e) {
       console.error('Failed to save completed cases', e);
     }
-  }, [completedCases]);
+  }, [completedCases, isAuthenticated, currentUserId]);
 
-  // Load existing cases from MongoDB Atlas and always sync per account (even when [])
+  // Load existing cases from MongoDB Atlas with AbortController + user-scoped cache hydration
   useEffect(() => {
-    if (!isAuthenticated || !token) {
+    if (isLoading) return;
+
+    if (!isAuthenticated || !token || !currentUserId) {
       setCompletedCases([]);
       setSelectedDeal(null);
-      setCaseId(null);
-      setCurrentCaseIdea('');
       return;
     }
 
+    // Hydrate this user's own cached cases immediately for snappy rendering
+    const cacheKey = getCasesCacheKey(currentUserId);
+    try {
+      const saved = cacheKey ? localStorage.getItem(cacheKey) : null;
+      setCompletedCases(saved ? JSON.parse(saved) : []);
+    } catch {
+      setCompletedCases([]);
+    }
+
+    const controller = new AbortController();
+
     fetch(`${API_BASE_URL}/api/cases`, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!data) return;
+        if (!data || controller.signal.aborted) return;
         const list = Array.isArray(data) ? data : data.cases || [];
         const normalized = list.map((c) => {
           const id = c.id || c._id;
@@ -190,7 +230,7 @@ export default function App() {
             (c.findings
               ? Object.fromEntries(
                   ['market', 'competitor', 'financial', 'risk']
-                    .filter((k) => c.findings[k])
+                    .filter((k) => Boolean(c.findings[k]?.finding))
                     .map((k) => [
                       k,
                       {
@@ -200,20 +240,31 @@ export default function App() {
                     ])
                 )
               : {});
+          const rawScore = c.verdict?.score ?? c.score;
+          const scoreStr = rawScore != null ? Number(rawScore).toFixed(1) : '0.0';
+          const { status, badgeColor } = getCaseStatusAndBadge(scoreStr, c.verdict?.recommendation);
+
           return {
             ...c,
             id,
             name: c.startupName || c.name || parseCompanyName(c.idea),
-            score:
-              c.score ??
-              (c.verdict?.score != null ? Number(c.verdict.score).toFixed(1) : '0.0'),
+            raise: c.targetRaise || c.raise || parseRaise(c.idea) || 'Not specified',
+            score: scoreStr,
+            status: c.status === 'done' ? status : c.status,
+            badgeColor,
             agentStates,
           };
         });
         setCompletedCases(normalized);
       })
-      .catch((err) => console.error('Failed to load cases from API:', err));
-  }, [isAuthenticated, token]);
+      .catch((err) => {
+        if (err.name !== 'AbortError') {
+          console.error('Failed to load cases from API:', err);
+        }
+      });
+
+    return () => controller.abort();
+  }, [isAuthenticated, isLoading, token, currentUserId]);
 
   const {
     isConnected,
@@ -225,53 +276,72 @@ export default function App() {
     startPending,
     resetState,
   } = useCaseSocket(caseId);
-  
 
   const [registeredCaseIds, setRegisteredCaseIds] = useState(() => new Set());
+  const prevUserIdRef = useRef(null);
 
-  // Wipe War Room socket state, active case, and registered IDs on logout / account switch
+  // Wipe War Room state ONLY on actual logout or account switch (NOT on initial reload)
   useEffect(() => {
-    setCaseId(null);
-    setCurrentCaseIdea('');
-    setSelectedDeal(null);
-    setFetchError(null);
-    setRegisteredCaseIds(new Set());
-    resetState();
-    setWarRoomResetKey((k) => k + 1);
-  }, [isAuthenticated, currentUserId, resetState]);
+    if (isLoading) return;
+
+    const prevUserId = prevUserIdRef.current;
+    const didLogout = prevUserId !== null && !isAuthenticated;
+    const didSwitchAccount =
+      prevUserId !== null && currentUserId !== null && prevUserId !== currentUserId;
+
+    if (didLogout || didSwitchAccount) {
+      setCaseId(null);
+      setCurrentCaseIdea('');
+      setSelectedDeal(null);
+      setFetchError(null);
+      setRegisteredCaseIds(new Set());
+      resetState();
+      setWarRoomResetKey((k) => k + 1);
+      try {
+        localStorage.removeItem(ACTIVE_CASE_ID_KEY);
+        localStorage.removeItem(ACTIVE_CASE_IDEA_KEY);
+      } catch {
+        // ignore
+      }
+    }
+
+    prevUserIdRef.current = isAuthenticated ? currentUserId : null;
+  }, [isAuthenticated, isLoading, currentUserId, resetState]);
 
   useEffect(() => {
     if (!verdict || !currentCaseIdea || !caseId || registeredCaseIds.has(caseId)) {
       return;
     }
 
-    const score = verdict?.score ?? 8.0;
-    const scoreNum = parseFloat(score).toFixed(1);
-    const companyName = fullCaseData?.companyName || fullCaseData?.startupName || parseCompanyName(currentCaseIdea);
-    const raise = fullCaseData?.raise || fullCaseData?.targetRaise || parseRaise(currentCaseIdea);
+    const scoreNum = verdict?.score != null ? Number(verdict.score).toFixed(1) : '0.0';
+    const companyName = fullCaseData?.startupName || fullCaseData?.companyName || parseCompanyName(currentCaseIdea);
+    const raise = fullCaseData?.targetRaise || fullCaseData?.raise || parseRaise(currentCaseIdea) || 'Not specified';
+    const { status, badgeColor } = getCaseStatusAndBadge(scoreNum, verdict?.recommendation);
 
     const newCase = {
       id: caseId,
+      _id: caseId,
       name: companyName,
+      startupName: companyName,
       stage: fullCaseData?.stage || 'Seed / Series A',
       sector: fullCaseData?.sector || 'Technology & AI',
       score: scoreNum,
-      raise: raise || 'Not specified',
+      raise,
+      targetRaise: raise,
       syndicate: 'VerdictGrid AI Research',
       summary: currentCaseIdea.trim(),
-      consensus: `${Object.values(agentStates).filter((a) => a.status === 'done').length}/4 Agents Validated`,
-      status: verdict?.recommendation?.includes('Pass') ? 'Passed' : 'Active Diligence',
-      badgeColor: verdict?.recommendation?.includes('Pass')
-        ? 'bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/40'
-        : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40',
+      consensus: `${Object.values(agentStates).filter((a) => a?.status === 'done').length}/4 Agents Validated`,
+      status,
+      badgeColor,
       verdict,
       debatePoints,
       agentStates,
+      sources: fullCaseData?.sources || [],
       idea: currentCaseIdea,
       fullCaseData,
     };
 
-    setCompletedCases((prev) => [newCase, ...prev.filter((c) => c.id !== caseId)]);
+    setCompletedCases((prev) => [newCase, ...prev.filter((c) => (c.id || c._id) !== caseId)]);
     setRegisteredCaseIds((prev) => new Set([...prev, caseId]));
     setSelectedDeal(newCase);
     setProfileRefreshKey((k) => k + 1);
@@ -302,6 +372,7 @@ export default function App() {
     if (caseId === id) {
       setCaseId(null);
       setCurrentCaseIdea('');
+      resetState();
       try {
         localStorage.removeItem(ACTIVE_CASE_ID_KEY);
         localStorage.removeItem(ACTIVE_CASE_IDEA_KEY);
@@ -311,7 +382,7 @@ export default function App() {
     }
 
     setProfileRefreshKey((k) => k + 1);
-  }, [token, caseId]);
+  }, [token, caseId, resetState]);
 
   const handleResetWarRoom = useCallback(() => {
     setCaseId(null);
@@ -344,7 +415,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleStartAnalysis = async (idea, files = []) => {
+  const handleStartAnalysis = async (idea) => {
     setLoading(true);
     setFetchError(null);
     setCurrentCaseIdea(idea);
@@ -360,11 +431,16 @@ export default function App() {
         body: JSON.stringify({ idea }),
       });
 
-      if (!response.ok) throw new Error(`Server returned error: ${response.statusText}`);
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.error || `Server returned error: ${response.statusText}`);
+      }
       const data = await response.json();
       setCaseId(data.caseId);
     } catch (err) {
       console.error('Failed to initiate case:', err);
+      resetState();
+      setCaseId(null);
       setFetchError(err.message || `Could not connect to backend server at ${API_BASE_URL}`);
     } finally {
       setLoading(false);
@@ -391,7 +467,7 @@ export default function App() {
     caseId && currentCaseIdea && !verdict && !registeredCaseIds.has(caseId)
       ? {
           id: caseId,
-          name: fullCaseData?.companyName || fullCaseData?.startupName || parseCompanyName(currentCaseIdea),
+          name: fullCaseData?.startupName || fullCaseData?.companyName || parseCompanyName(currentCaseIdea),
           sector: fullCaseData?.sector || 'Analyzing...',
           idea: currentCaseIdea,
           agentStates,
@@ -403,11 +479,12 @@ export default function App() {
     verdict && currentCaseIdea
       ? {
           id: caseId || 'current',
-          name: fullCaseData?.companyName || fullCaseData?.startupName || parseCompanyName(currentCaseIdea),
+          name: fullCaseData?.startupName || fullCaseData?.companyName || parseCompanyName(currentCaseIdea),
           sector: fullCaseData?.sector || 'Technology & AI',
           stage: fullCaseData?.stage || 'Seed / Series A',
-          raise: fullCaseData?.raise || fullCaseData?.targetRaise || parseRaise(currentCaseIdea) || 'Not specified',
-          score: verdict?.score ? Number(verdict.score).toFixed(1) : '8.0',
+          raise: fullCaseData?.targetRaise || fullCaseData?.raise || parseRaise(currentCaseIdea) || 'Not specified',
+          targetRaise: fullCaseData?.targetRaise || fullCaseData?.raise || parseRaise(currentCaseIdea) || 'Not specified',
+          score: verdict?.score != null ? Number(verdict.score).toFixed(1) : '0.0',
           verdict,
           debatePoints,
           agentStates,

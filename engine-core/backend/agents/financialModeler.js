@@ -17,13 +17,13 @@ export async function runFinancialModeler(idea, emitStep = () => {}) {
   emitStep('planning', `Stress-testing the business model and unit economics for ${details.companyName}...`);
   await sleep(400);
 
-  let { chunks, averageDistance } = await retrieveChunks(`${details.sector} gross margin unit economics SaaS benchmark`, 'financial');
+  let { chunks, averageDistance } = await retrieveChunks(`${details.sector} gross margin unit economics benchmark`, 'financial');
   let retrievedIds = chunks.map((c) => c.id);
 
   if (chunks.length === 0 || averageDistance > 0.75) {
     emitStep('fallback', 'Pulling industry financial benchmarks and comparable company data...');
     await sleep(500);
-    const webResults = await searchTavilyFallback(`${details.sector} B2B SaaS gross margin LTV CAC payback period benchmark 2026`);
+    const webResults = await searchTavilyFallback(`${details.sector} startup gross margin LTV CAC payback period benchmark 2026`);
     chunks = [...chunks, ...webResults];
     retrievedIds = chunks.map((c) => c.id);
   }
@@ -44,20 +44,25 @@ export async function runFinancialModeler(idea, emitStep = () => {}) {
             role: 'system',
             content: `You are a Principal Financial Modeler at a leading VC fund. Evaluate this startup's financial model rigorously.
 
-Write your finding as 4-5 bullet points. Each bullet MUST:
-- Start with a bold label like **Gross Margins:**, **LTV/CAC Ratio:**, **Runway:**, **Revenue Model:**, **Risk Flag:**
-- Use SPECIFIC numbers — compare against real industry benchmarks (e.g., "Best-in-class B2B SaaS like HubSpot operates at 82% gross margins", "Typical Series A SaaS LTV/CAC benchmark is 3x+")
-- Explain what the numbers mean in plain English (e.g., "This means for every $1 spent acquiring a customer, they earn $4.2 back over the life of the contract")
-- Flag any unrealistic assumptions in the pitch honestly (e.g., "Claiming 0% churn at this stage is atypical — Stripe saw 2-5% monthly churn in early years")
-- The requested raise of ${details.targetRaise} must be specifically addressed — is it enough for 18 months?
+STRICT DATA ISOLATION RULES (CRITICAL):
+- The startup's own numbers come EXCLUSIVELY from "Founder's Pitch" and "DETERMINISTIC VERIFIED MATH".
+- "External Industry Benchmarks" are ONLY for sector comparison. NEVER attribute any LTV/CAC, payback period, margin, churn, or revenue figure from External Industry Benchmarks to ${details.companyName}, and NEVER call external benchmarks "internal data".
+- If a startup metric (e.g., LTV/CAC or churn) is not in the Founder's Pitch or DETERMINISTIC VERIFIED MATH, explicitly say "Not disclosed in pitch" instead of borrowing a benchmark number.
+- If a DETERMINISTIC VERIFIED MATH block is provided, you MUST use those exact figures and must NOT invent or approximate your own division.
+- If the founder's deck claim (e.g., "9-month payback") contradicts the recalculated CAC payback in DETERMINISTIC VERIFIED MATH, explicitly call out the discrepancy as a red flag.
 
-If a DETERMINISTIC VERIFIED MATH block is provided, you MUST use those exact figures and must NOT invent or approximate your own division.
+Write your finding as 4-5 bullet points. Each bullet MUST:
+- Start with a bold label like **Gross Margins:**, **CAC Payback & LTV/CAC:**, **Valuation Multiple:**, **Runway & Raise:**, **Risk Flag:**
+- Compare the startup's actual pitch numbers against real industry benchmarks from External Industry Benchmarks
+- Explain what the numbers mean in plain English
+- Specifically address the requested raise of ${details.targetRaise} — is it enough to reach the next milestone?
+
 Do NOT use internal IDs or source references in the output text.
 ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
           },
           {
             role: 'user',
-            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nTarget Raise: ${details.targetRaise}\nStage: ${details.stage}\n\nFounder's Pitch:\n${idea}${verifiedMath}\n\nFinancial Evidence:\n${contextStr}`,
+            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nTarget Raise: ${details.targetRaise}\nStage: ${details.stage}\n\nFounder's Pitch:\n${idea}${verifiedMath}\n\nExternal Industry Benchmarks (FOR COMPARISON ONLY — NOT ${details.companyName}'s OWN DATA):\n${contextStr}`,
           },
         ],
         response_format: { type: 'json_object' },
@@ -71,13 +76,13 @@ ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
     }
   }
 
-  // Specific, benchmarked default finding
+  const verifiedMath = extractExactMetrics(idea);
   const simulatedFinding = {
-    finding: `**Gross Margins:** Software-based delivery targets 75–82% gross margins — on par with top-quartile SaaS companies like Zoom (73%) and Shopify (53% blended, 68% SaaS-only).\n**LTV/CAC Ratio:** Estimated LTV/CAC of ~4.2x based on comparable industry benchmarks — above the 3x minimum threshold VCs look for before committing growth capital.\n**Revenue Model:** Subscription pricing at $X/month/user creates predictable ARR — similar to how Chargebee scaled from $0 to $10M ARR on a pure subscription model within 3 years.\n**Runway:** The ${details.targetRaise} raise, assuming a standard ${details.stage} team burn of $80K–$120K/month, provides an estimated 18–22 months of operating runway — sufficient for reaching next-stage milestones.\n**Risk Flag:** Revenue concentration risk is typical at this stage — ensure no single customer represents more than 25% of ARR to avoid cliff-edge churn exposure.`,
-    confidence: 'high',
-    evidence: ['SaaS Capital Benchmark Report 2026', 'OpenView Partners SaaS Metrics'],
-    verdictTag: 'Strong Positive',
+    finding: `**Live Model Unavailable:** Automated financial modeling could not reach the LLM for ${details.companyName} (${details.stage}, ${details.sector}).\n**Target Raise:** Stated raise is ${details.targetRaise}. Verify burn rate, gross margins, and 18-month runway directly from the founder's data room.\n${verifiedMath ? `**Verified Pitch Math:** ${verifiedMath.replace(/\n+/g, ' ').trim()}` : '**Unit Economics:** Audit CAC payback, gross margin, and customer retention directly before term-sheet issuance.'}`,
+    confidence: 'low',
+    evidence: [],
+    verdictTag: 'Needs Manual Review',
   };
 
-  return verifyGrounding(simulatedFinding, simulatedFinding.evidence);
+  return verifyGrounding(simulatedFinding, []);
 }

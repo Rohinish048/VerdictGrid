@@ -4,36 +4,26 @@ import { FileDown, Code2, CheckCircle2, AlertTriangle, Quote, ExternalLink, Shie
 import { PrintableReport } from './PrintableReport.jsx';
 import { downloadDossierPdf } from './DossierPdfDocument.jsx';
 
-function parseCaseInfo(rawText = '') {
-  if (!rawText || typeof rawText !== 'string') {
-    return {
-      companyName: 'Pitch Case',
-      stage: 'Seed / Series A',
-      targetRaise: 'Not specified',
-      sector: 'Enterprise Technology',
-      summary: 'Automated due diligence review across market, competitor, financial, and risk dimensions.',
-    };
-  }
+function parseCaseInfo(rawText = '', fullCaseData = null) {
+  const text = typeof rawText === 'string' ? rawText.trim() : '';
 
-  const text = rawText.trim();
-  let companyName = 'Startup Venture';
-  const companyMatch = text.match(/(?:Company|Startup|Name|Project):\s*([^\n\r,]+)/i);
-  const calledMatch = text.match(/\b(?:called|named)\s+([A-Z][A-Za-z0-9.\s&-]{1,30}?)(?=[:.,\n]|$)/i);
-
-  if (companyMatch && companyMatch[1]) {
-    companyName = companyMatch[1].trim();
-  } else if (calledMatch && calledMatch[1]) {
-    companyName = calledMatch[1].trim();
-  } else {
-    const firstLine = text.split('\n')[0].trim();
-    if (firstLine.length > 3 && firstLine.length < 45 && !firstLine.includes('.')) {
-      companyName = firstLine.replace(/^(Company|Startup|Project):\s*/i, '');
+  let companyName = fullCaseData?.startupName || 'Startup Venture';
+  if (!fullCaseData?.startupName && text) {
+    const companyMatch = text.match(/(?:Company|Startup|Name|Project):\s*([^\n\r,]+)/i);
+    const calledMatch = text.match(/\b(?:called|named)\s+([A-Z][A-Za-z0-9.\s&-]{1,30}?)(?=[:.,\n]|$)/i);
+    if (companyMatch?.[1]) {
+      companyName = companyMatch[1].trim();
+    } else if (calledMatch?.[1]) {
+      companyName = calledMatch[1].trim();
     } else {
-      const words = firstLine.split(' ');
-      if (words.length > 5) {
-        companyName = words.slice(0, 4).join(' ') + '...';
+      const firstLine = text.split('\n')[0].trim();
+      if (firstLine.length > 3 && firstLine.length < 45 && !firstLine.includes('.')) {
+        companyName = firstLine.replace(/^(Company|Startup|Project):\s*/i, '');
       } else {
-        companyName = text.slice(0, 32).split(/[\n,.]/)[0].trim() || 'Startup Venture';
+        const words = firstLine.split(' ');
+        companyName = words.length > 5
+          ? words.slice(0, 4).join(' ') + '...'
+          : text.slice(0, 32).split(/[\n,.]/)[0].trim() || 'Startup Venture';
       }
     }
   }
@@ -41,48 +31,94 @@ function parseCaseInfo(rawText = '') {
     companyName = companyName.slice(0, 33).trim() + '...';
   }
 
-  let stage = 'Seed / Series A';
-  const stageMatch = text.match(/(?:Stage|Round):\s*([^\n\r]+)/i);
-  if (stageMatch && stageMatch[1]) {
-    stage = stageMatch[1].trim();
-  } else if (/\bpre-?seed\b/i.test(text)) {
-    stage = 'Pre-Seed';
-  } else if (/\bseed\b/i.test(text)) {
-    stage = 'Seed';
-  } else if (/\bseries\s+[a-d]\b/i.test(text)) {
-    stage = text.match(/\bseries\s+[a-d]\b/i)[0];
+  let stage = fullCaseData?.stage || 'Seed / Series A';
+  if (!fullCaseData?.stage && text) {
+    const stageMatch = text.match(/(?:Stage|Round):\s*([^\n\r]+)/i);
+    if (stageMatch?.[1]) {
+      stage = stageMatch[1].split(/\s*\(|\s+at\s+/i)[0].trim();
+    } else if (/\bpre-?seed\b/i.test(text)) {
+      stage = 'Pre-Seed';
+    } else if (/\bseries\s+[a-d]\b/i.test(text)) {
+      stage = text.match(/\bseries\s+[a-d]\b/i)[0].replace(/\b\w/g, (c) => c.toUpperCase());
+    } else if (/\bseed\b/i.test(text)) {
+      stage = 'Seed';
+    }
   }
 
-  let targetRaise = 'Not specified';
-  const raisingMatch = text.match(/rais(?:ing|e)\s+(?:[$₹]|USD|INR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore)?)/i);
-  const currencyMatch = text.match(/(?:[$₹]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
-  if (raisingMatch && raisingMatch[0]) {
-    targetRaise = raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
-  } else if (currencyMatch && currencyMatch[0]) {
-    targetRaise = currencyMatch[0].trim();
+  let targetRaise = fullCaseData?.targetRaise || 'Not specified';
+  if (!fullCaseData?.targetRaise && text) {
+    const stageParenRaise = text.match(/(?:Pre[-\s]?Seed|Seed|Series\s+[A-D])\s*\(\s*([$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i);
+    const raisingMatch = text.match(/rais(?:ing|e)\s+(?:[$₹€]|USD|INR|EUR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i);
+    const currencyMatch = text.match(/(?:[$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L)?)/i);
+    if (stageParenRaise?.[1]) {
+      targetRaise = stageParenRaise[1].trim();
+    } else if (raisingMatch?.[0]) {
+      targetRaise = raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
+    } else if (currencyMatch?.[0]) {
+      targetRaise = currencyMatch[0].trim();
+    }
   }
 
-  let sector = 'Enterprise Technology';
-  const sectorMatch = text.match(/(?:Sector|Industry|Category):\s*([^\n\r]+)/i);
-  if (sectorMatch && sectorMatch[1]) {
-    sector = sectorMatch[1].trim();
-  } else if (/agri|farm|crop|soil|fertigation/i.test(text)) {
-    sector = 'AgriTech & Climate';
-  } else if (/solar|energy|battery|grid|climate|clean\s?tech/i.test(text)) {
-    sector = 'Climate & Energy';
-  } else if (/health|ehr|hipaa|medical/i.test(text)) {
-    sector = 'Healthcare & AI Medicine';
-  } else if (/supply chain|logistics|freight/i.test(text)) {
-    sector = 'Supply Chain & Logistics';
-  } else if (/crypto|identity|kyc/i.test(text)) {
-    sector = 'Identity & Compliance';
-  } else if (/gpu|compute|cloud/i.test(text)) {
-    sector = 'AI Infrastructure';
-  } else if (/fintech|payment|banking/i.test(text)) {
-    sector = 'Fintech & Payments';
+  let sector = fullCaseData?.sector || 'Enterprise Technology';
+  if (!fullCaseData?.sector && text) {
+    const sectorMatch = text.match(/(?:Sector|Industry|Category):\s*([^\n\r]+)/i);
+    if (sectorMatch?.[1]) {
+      sector = sectorMatch[1].trim();
+    } else if (/agri|farm|crop|soil|fertigation/i.test(text)) {
+      sector = 'AgriTech & Climate';
+    } else if (/solar|energy|battery|grid|climate|clean\s?tech/i.test(text)) {
+      sector = 'Climate & Energy';
+    } else if (/health|ehr|hipaa|medical|clinical/i.test(text)) {
+      sector = 'Healthcare & AI Medicine';
+    } else if (/supply chain|logistics|freight/i.test(text)) {
+      sector = 'Supply Chain & Logistics';
+    } else if (/crypto|identity|kyc/i.test(text)) {
+      sector = 'Identity & Compliance';
+    } else if (/gpu|compute|cloud/i.test(text)) {
+      sector = 'AI Infrastructure';
+    } else if (/fintech|payment|banking/i.test(text)) {
+      sector = 'Fintech & Payments';
+    }
   }
 
   return { companyName, stage, targetRaise, sector };
+}
+
+function getScoreTier(scoreNum) {
+  if (scoreNum >= 7.5) {
+    return {
+      label: 'HIGH CONVICTION',
+      gradient: 'from-emerald-600 via-teal-600 to-cyan-600 dark:from-emerald-400 dark:via-teal-400 dark:to-cyan-400',
+      bar: 'bg-gradient-to-r from-cyan-500 via-emerald-500 to-teal-500 shadow-[0_0_8px_#10b981]',
+      badge: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/80 border-emerald-300 dark:border-emerald-500/40',
+      recPill: 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/80 border-emerald-200 dark:border-emerald-500/30',
+    };
+  }
+  if (scoreNum >= 6.0) {
+    return {
+      label: 'CONDITIONAL',
+      gradient: 'from-amber-500 to-orange-500',
+      bar: 'bg-gradient-to-r from-amber-400 to-orange-500',
+      badge: 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/80 border-amber-300 dark:border-amber-500/40',
+      recPill: 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/80 border-amber-200 dark:border-amber-500/30',
+    };
+  }
+  if (scoreNum >= 4.5) {
+    return {
+      label: 'HOLD / CAUTION',
+      gradient: 'from-orange-500 to-rose-500',
+      bar: 'bg-gradient-to-r from-orange-400 to-rose-500',
+      badge: 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/80 border-rose-300 dark:border-rose-500/40',
+      recPill: 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/80 border-rose-200 dark:border-rose-500/30',
+    };
+  }
+  return {
+    label: 'PASS / HIGH RISK',
+    gradient: 'from-rose-600 to-red-600',
+    bar: 'bg-gradient-to-r from-rose-500 to-red-600',
+    badge: 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/80 border-rose-300 dark:border-rose-500/40',
+    recPill: 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/80 border-rose-200 dark:border-rose-500/30',
+  };
 }
 
 function BoldText({ text = '' }) {
@@ -104,7 +140,7 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const rawIdea = currentCaseIdea || fullCaseData?.idea || '';
-  const meta = parseCaseInfo(rawIdea);
+  const meta = parseCaseInfo(rawIdea, fullCaseData);
 
   const displayScore = verdict?.score != null ? Number(verdict.score).toFixed(1) : null;
   const scorePercent = displayScore ? Math.min(100, Math.max(0, Math.round(Number(displayScore) * 10))) : 0;
@@ -119,7 +155,7 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
       sector: meta.sector,
       stage: meta.stage,
       raise: meta.targetRaise,
-      score: displayScore || '8.0',
+      score: displayScore || '0.0',
       verdict,
       debatePoints,
       agentStates: agentStates || fullCaseData?.agentStates || {},
@@ -129,28 +165,8 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
 
   if (!verdict) return null;
 
-  const scoreNum = parseFloat(displayScore);
-  const isHighConviction = scoreNum >= 8;
-  const isModerate = scoreNum >= 6 && scoreNum < 8;
-
-  const scoreGradient = isHighConviction
-    ? 'from-emerald-600 via-teal-600 to-cyan-600 dark:from-emerald-400 dark:via-teal-400 dark:to-cyan-400'
-    : isModerate
-      ? 'from-amber-500 to-orange-500'
-      : 'from-rose-500 to-red-500';
-
-  const scoreBarColor = isHighConviction
-    ? 'bg-gradient-to-r from-cyan-500 via-emerald-500 to-teal-500 shadow-[0_0_8px_#10b981]'
-    : isModerate
-      ? 'bg-gradient-to-r from-amber-400 to-orange-500'
-      : 'bg-gradient-to-r from-rose-400 to-red-500';
-
-  const convictionLabel = isHighConviction ? 'HIGH CONVICTION' : isModerate ? 'MODERATE' : 'LOW CONVICTION';
-  const convictionBadge = isHighConviction
-    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/80 border-emerald-300 dark:border-emerald-500/40'
-    : isModerate
-      ? 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/80 border-amber-300 dark:border-amber-500/40'
-      : 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/80 border-rose-300 dark:border-rose-500/40';
+  const scoreNum = parseFloat(displayScore) || 0;
+  const tier = getScoreTier(scoreNum);
 
   const agreementPoints = debatePoints.filter((p) => p.agreement);
   const tensionPoints = debatePoints.filter((p) => !p.agreement);
@@ -205,19 +221,19 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
                     <span className="font-telemetry-sm text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                       Conviction Score
                     </span>
-                    <span className={`font-telemetry-sm text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border uppercase ${convictionBadge}`}>
-                      {convictionLabel}
+                    <span className={`font-telemetry-sm text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border uppercase ${tier.badge}`}>
+                      {tier.label}
                     </span>
                   </div>
                   <div className="flex items-baseline space-x-2">
-                    <span className={`font-headline-lg text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r ${scoreGradient}`}>
+                    <span className={`font-headline-lg text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r ${tier.gradient}`}>
                       {displayScore}
                     </span>
                     <span className="font-telemetry-sm text-slate-400 font-bold text-lg">/ 10.0</span>
                   </div>
                   <div className="w-full bg-slate-200/80 dark:bg-black/50 h-2.5 rounded-full overflow-hidden p-0.5">
                     <div
-                      className={`${scoreBarColor} h-full rounded-full transition-all duration-700`}
+                      className={`${tier.bar} h-full rounded-full transition-all duration-700`}
                       style={{ width: `${scorePercent}%` }}
                     />
                   </div>
@@ -335,7 +351,7 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
                     Final Investment Recommendation
                   </span>
                   {recommendation && (
-                    <span className="font-telemetry-sm text-[10px] text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-50 dark:bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-500/30">
+                    <span className={`font-telemetry-sm text-[10px] font-bold px-2 py-0.5 rounded border ${tier.recPill}`}>
                       {recommendation}
                     </span>
                   )}
@@ -386,7 +402,7 @@ export function DossierView({ verdict, debatePoints = [], currentCaseIdea, fullC
         sector={meta.sector}
         stage={meta.stage}
         raise={meta.targetRaise}
-        score={displayScore || '8.0'}
+        score={displayScore || '0.0'}
         verdict={verdict}
         debatePoints={debatePoints}
         agentStates={agentStates || fullCaseData?.agentStates || {}}

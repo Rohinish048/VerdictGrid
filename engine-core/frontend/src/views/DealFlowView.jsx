@@ -134,7 +134,7 @@ export function DealFlowView({
       if (onDeleteDeal) {
         await onDeleteDeal(id);
       } else {
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('verdictgrid_auth_token') || localStorage.getItem('token');
         const res = await fetch(`${API_BASE_URL}/api/cases/${id}`, {
           method: 'DELETE',
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -330,7 +330,7 @@ export function DealFlowView({
               </div>
 
               <div className="flex-1 min-h-[4.875rem]">
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4">
                   {pendingCase.idea}
                 </p>
               </div>
@@ -397,9 +397,9 @@ export function DealFlowView({
                   </div>
                 </div>
 
-                {/* 4-line floor, grows naturally on narrower tabs while keeping row cards equal height */}
+                {/* 4-line floor with hard 4-line ceiling so cards stay aligned */}
                 <div className="flex-1 min-h-[4.875rem]">
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4">
                     {deal.verdict?.cardSummary || deal.idea || deal.summary}
                   </p>
                 </div>

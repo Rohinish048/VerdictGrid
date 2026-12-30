@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { X, Lock, Mail, KeyRound, AlertCircle, CheckCircle2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 
 export function AuthModal() {
-  const { isAuthModalOpen, closeAuthModal, login, register, loginWithGoogleCredential } = useAuth();
+  const { isAuthModalOpen, closeAuthModal, login, register, loginWithGoogleCredential, googleEnabled } = useAuth();
   const [mode, setMode] = useState('signin');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -122,35 +122,45 @@ export function AuthModal() {
             </button>
           </div>
 
-          {/* Google SSO */}
-          <div className="flex justify-center w-full">
-            <div
-              className="inline-flex overflow-hidden rounded-full"
-              style={{ colorScheme: 'light' }}
-            >
-              <GoogleLogin
-                onSuccess={(credentialResponse) => {
-                  loginWithGoogleCredential(credentialResponse);
-                }}
-                onError={() => {
-                  setErrorMessage('Google Authentication failed.');
-                }}
-                shape="pill"
-                theme="filled_black"
-                size="large"
-                text={mode === 'signin' ? 'signin_with' : 'signup_with'}
-                width="320"
-              />
-            </div>
-          </div>
+          {/* Google SSO (only rendered when Google OAuth is configured) */}
+          {googleEnabled && (
+            <>
+              <div className="flex justify-center w-full">
+                <div
+                  className="inline-flex overflow-hidden rounded-full"
+                  style={{ colorScheme: 'light' }}
+                >
+                  <GoogleLogin
+                    onSuccess={async (credentialResponse) => {
+                      setLoading(true);
+                      setErrorMessage('');
+                      const res = await loginWithGoogleCredential(credentialResponse);
+                      setLoading(false);
+                      if (!res.success) {
+                        setErrorMessage(res.error || 'Google Authentication failed.');
+                      }
+                    }}
+                    onError={() => {
+                      setErrorMessage('Google Authentication failed.');
+                    }}
+                    shape="pill"
+                    theme="filled_black"
+                    size="large"
+                    text={mode === 'signin' ? 'signin_with' : 'signup_with'}
+                    width="320"
+                  />
+                </div>
+              </div>
 
-          <div className="relative flex items-center">
-            <div className="flex-grow border-t border-slate-800"></div>
-            <span className="px-3 text-[10px] font-mono text-slate-500 uppercase tracking-wider">
-              Or Use JWT Password
-            </span>
-            <div className="flex-grow border-t border-slate-800"></div>
-          </div>
+              <div className="relative flex items-center">
+                <div className="flex-grow border-t border-slate-800"></div>
+                <span className="px-3 text-[10px] font-mono text-slate-500 uppercase tracking-wider">
+                  Or Use JWT Password
+                </span>
+                <div className="flex-grow border-t border-slate-800"></div>
+              </div>
+            </>
+          )}
 
           {/* Errors */}
           {errorMessage && (

@@ -21,16 +21,24 @@ CRITICAL CURRENCY & UNIT RULE: Always preserve the exact original currency symbo
       "note": "One specific, actionable sentence summarizing what agents agreed or disagreed on — include real numbers or named factors."
     }
   ],
+  "riskFlags": {
+    "hasSevereConcentration": false,
+    "hasActiveRegulatoryBreach": false,
+    "hasImminentInsolvency": false,
+    "hasNegativeGrossMargin": false,
+    "hasMisleadingDeckMath": false,
+    "hasSteepValuation": false
+  },
   "subScores": {
-    "market": "<number 1.0 to 9.5>",
-    "moat": "<number 1.0 to 9.5>",
-    "unitEconomics": "<number 1.0 to 9.5>",
-    "riskSafety": "<number 1.0 to 9.5>"
+    "market": 7.5,
+    "moat": 7.0,
+    "unitEconomics": 7.5,
+    "riskSafety": 7.0
   },
   "verdict": {
     "recommendation": "Invest / Invest — Conditional / Hold — More Diligence / Pass",
-    "reasoning": "3-5 sentences of plain-English executive summary. Reference specific agent findings (market size, margins, risks). Give a clear action for investors. Avoid jargon.",
-    "cardSummary": "2 punchy sentences (220-260 chars) summarizing stage, product, key metrics, and raise."
+    "reasoning": "4 complete sentences (650-800 chars) of plain-English executive summary referencing specific agent findings (market size, margins, risks) and a clear next step for investors.",
+    "cardSummary": "2 crisp, complete sentences (240-290 chars) summarizing stage, product, key metrics, and raise or primary risk."
   }
 }
 `;

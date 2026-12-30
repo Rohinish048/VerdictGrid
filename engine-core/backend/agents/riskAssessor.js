@@ -5,6 +5,7 @@ import { searchTavilyFallback } from '../rag/tavilyFallback.js';
 import { AGENT_JSON_SCHEMA_INSTRUCTION } from './schema.js';
 import { verifyGrounding } from './verifyGrounding.js';
 import { parsePitchDetails } from './parsePitchDetails.js';
+import { extractExactMetrics } from './metricsHelper.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -35,6 +36,7 @@ export async function runRiskAssessor(idea, emitStep = () => {}) {
     try {
       const groq = new Groq({ apiKey });
       const contextStr = chunks.map((c) => ` ${c.text}`).join('\n\n');
+      const verifiedMath = extractExactMetrics(idea);
 
       const reasoningResponse = await createGroqChatCompletion(groq, {
         messages: [
@@ -43,12 +45,12 @@ export async function runRiskAssessor(idea, emitStep = () => {}) {
             content: `You are the Chief Risk Officer and Red Team Partner at a top VC fund. Your job is to find what can go wrong — and be specific.
 
 NEVER return a single summary paragraph. You MUST return 4-5 newline-separated bullets inside "finding", where each bullet:
-- Starts with a bold label like **Regulatory Risk:**, **Hardware Supply-Chain Risk:**, **Key-Person Risk:**, **Market Adoption Risk:**, **Financial / Cash-Runway Risk:**
-- References REAL regulatory frameworks, laws, or named examples of startups that failed due to similar risks (e.g., "Theranos failed due to unchecked technology claims", "GDPR fines hit Meta with €1.2B in 2023")
-- Only cite specific fine amounts, shutdown dates, or enforcement penalties if they appear in the Research Evidence below; otherwise describe the regulatory framework and compliance risk without inventing specific penalty figures.
+- Starts with a bold label like **Regulatory & Data-Residency Risk:**, **Customer Concentration Risk:**, **Unit Economics & Deck-Math Risk:**, **Market / Competitive Risk:**, **Cash-Runway & Execution Risk:**
+- Explicitly flags ANY pitch-disclosed red flags (e.g., >50% ARR concentration in 1–3 accounts, non-exclusive renewals, active DPDP/UAE/HIPAA/GDPR data-residency violations, negative gross margins, <6 months runway, or payback claims that contradict DETERMINISTIC VERIFIED MATH)
+- References REAL regulatory frameworks, laws, or named examples of startups that failed due to similar risks
+- Only cites specific fine amounts, shutdown dates, or enforcement penalties if they appear in the Risk Research Evidence below; otherwise describe the regulatory framework and compliance risk without inventing specific penalty figures
 - Assigns a specific risk score from 1–10 for each risk category (1 = very low, 10 = critical)
-- Recommends one concrete mitigation action investors should demand
-- Is honest — if the sector has a well-known killer risk (e.g., healthcare = HIPAA, fintech = RBI/SEC), name it directly
+- Recommends one concrete mitigation action investors should demand before wiring capital
 
 Do NOT sanitize or soften risks to make the pitch look better.
 Do NOT use internal IDs or source references in the output text.
@@ -56,7 +58,7 @@ ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
           },
           {
             role: 'user',
-            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\nTarget Raise: ${details.targetRaise}\n\nFounder's Pitch:\n${idea}\n\nRisk Research Evidence:\n${contextStr}`,
+            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\nTarget Raise: ${details.targetRaise}\n\nFounder's Pitch:\n${idea}${verifiedMath}\n\nExternal Risk Research Evidence:\n${contextStr}`,
           },
         ],
         response_format: { type: 'json_object' },
@@ -70,13 +72,12 @@ ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
     }
   }
 
-  // Named-example default finding
   const simulatedFinding = {
-    finding: `**Regulatory Risk (3/10):** Fully within standard enterprise compliance frameworks — no HIPAA, GDPR, or financial licensing exposure at this stage. However, as scale increases, data residency requirements in the EU and India could require architectural changes.\n**Key-Person Risk (4/10):** If the founding CTO is the sole technical architect, a departure could stall product — a risk that hit Zynga hard when their CTO left in 2012 mid-scale. Recommend multi-disciplinary technical leadership before Series B.\n**Market Risk (3/10):** Dependent on continued enterprise digitization budgets, which historically compress 15-20% in economic downturns — similar to what happened to SaaS growth companies in Q3 2022.\n**Technology Risk (2/10):** Built on proven cloud infrastructure (AWS/GCP) with no proprietary hardware dependencies — significantly lower risk than hardware-dependent startups like Segway or Juicero.\n**Biggest Threat:** Enterprise sales cycle length (60–120 days) combined with a ${details.targetRaise} raise could create a cash crunch if the first 5 deals slip by even one quarter. Recommend investing in a VP of Sales within 6 months.`,
-    confidence: 'high',
-    evidence: ['CB Insights Startup Failure Report 2024', 'Regulatory Compliance Index'],
-    verdictTag: 'Cautiously Optimistic',
+    finding: `**Live Model Unavailable:** Automated risk assessment could not reach the LLM for ${details.companyName} (${details.sector}).\n**Next Step:** Manually audit regulatory/data-residency compliance, customer concentration, and cash runway before making any investment decision.`,
+    confidence: 'low',
+    evidence: [],
+    verdictTag: 'Needs Manual Review',
   };
 
-  return verifyGrounding(simulatedFinding, simulatedFinding.evidence);
+  return verifyGrounding(simulatedFinding, []);
 }

@@ -42,19 +42,22 @@ export async function runCompetitorScout(idea, emitStep = () => {}) {
             role: 'system',
             content: `You are a Competitive Intelligence Partner at a top-tier VC firm. Analyze the competitive landscape for this startup.
 
-Write your finding as 4-5 bullet points. Each bullet MUST:
-- Start with a bold label like **Direct Competitors:**, **Key Differentiator:**, **Moat:**, **Incumbent Weakness:**, **Why Customers Switch:**
-- Name REAL companies with their valuations, funding rounds, or market share where known (e.g., "Freshdesk raised $250M and charges $49/agent/month", "Salesforce CRM starts at $300/user/month")
-- Explain WHY this startup has an edge over each named competitor in plain English
-- If the startup has no major differentiation, say so clearly — investors need honesty
+STRICT FACTUALITY RULES (CRITICAL):
+- NEVER invent product features, technical architecture (e.g., "on-premise edge devices"), or compliance certifications that are NOT explicitly stated in the Founder's Pitch.
+- NEVER flip a weakness admitted in the Founder's Pitch (e.g., storing data in a non-compliant US cloud bucket, high churn, or lack of exclusivity) into a supposed advantage over incumbents. Call it out as a competitive vulnerability.
+- Do NOT fabricate competitors or funding amounts — only cite real competitors and figures present in Research Evidence or well-established public facts.
 
-Do NOT fabricate competitors. If you don't have confident information, say "comparable to X" not a fake name.
+Write your finding as 4-5 bullet points. Each bullet MUST:
+- Start with a bold label like **Direct Competitors:**, **Key Differentiator:**, **Moat:**, **Competitive Vulnerability:**, **Why Customers Switch:**
+- Name REAL companies with their valuations, funding rounds, or market share where known
+- Explain honestly whether ${details.companyName} actually has a durable edge or if incumbents/rivals can easily copy or undercut it
+
 Do NOT use internal IDs or source references in the output text.
 ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
           },
           {
             role: 'user',
-            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\n\nFounder's Pitch:\n${idea}\n\nResearch Evidence:\n${contextStr}`,
+            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\n\nFounder's Pitch:\n${idea}\n\nExternal Competitor Research:\n${contextStr}`,
           },
         ],
         response_format: { type: 'json_object' },
@@ -68,13 +71,12 @@ ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
     }
   }
 
-  // Real-world example default finding
   const simulatedFinding = {
-    finding: `**Direct Competitors:** 2-3 well-funded incumbents dominate — typically enterprise tools like Salesforce (avg $300/user/month) or legacy ERP systems that are expensive and slow to deploy.\n**Key Differentiator:** ${details.companyName} targets the underserved mid-market with a setup time of hours vs. weeks for legacy tools — similar to how Notion disrupted Confluence.\n**Moat:** Once workflows and data are migrated, switching costs are high — customers face 3-6 months of retraining and data migration, creating durable retention.\n**Incumbent Weakness:** Established players like SAP and Oracle charge $50K–$500K/year in implementation fees, which automatically price out 70% of the addressable market.\n**Why Customers Switch:** Cost savings of 40-60% combined with 2x faster time-to-value creates a compelling switching trigger.`,
-    confidence: 'high',
-    evidence: ['Competitor Funding Database', 'SaaS Pricing Benchmark 2026'],
-    verdictTag: 'Strong Positive',
+    finding: `**Live Model Unavailable:** Competitive intelligence synthesis could not reach the LLM for ${details.companyName} (${details.sector}).\n**Next Step:** Re-run analysis once model connectivity recovers to benchmark named incumbents, pricing, and switching costs.`,
+    confidence: 'low',
+    evidence: [],
+    verdictTag: 'Needs Manual Review',
   };
 
-  return verifyGrounding(simulatedFinding, simulatedFinding.evidence);
+  return verifyGrounding(simulatedFinding, []);
 }

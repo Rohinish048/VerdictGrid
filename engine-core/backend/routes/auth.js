@@ -1,3 +1,4 @@
+import { CaseStore } from '../models/CaseStore.js';
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
@@ -219,6 +220,34 @@ export function createAuthRouter() {
     } catch (err) {
       console.error('[Auth] Profile update error:', err);
       return res.status(500).json({ error: 'Internal server error while updating profile.' });
+    }
+  });
+
+  // DELETE /api/auth/profile - Permanently delete user account and all associated cases
+  router.delete('/profile', authenticateToken, async (req, res) => {
+    try {
+      const userId = (req.user._id || req.user.id || '').toString();
+      if (!userId) {
+        return res.status(401).json({ error: 'Invalid user session.' });
+      }
+
+      const { deletedCount } = await CaseStore.deleteCasesByUserId(userId);
+      const { deleted } = await UserStore.deleteUser(userId);
+
+      if (!deleted) {
+        return res.status(404).json({ error: 'User account not found.' });
+      }
+
+      console.log(`[Auth] Permanently deleted user ${userId} and ${deletedCount} associated case(s).`);
+
+      return res.json({
+        success: true,
+        message: 'Account and all associated cases permanently deleted.',
+        deletedCasesCount: deletedCount,
+      });
+    } catch (err) {
+      console.error('[Auth] Account deletion error:', err);
+      return res.status(500).json({ error: 'Internal server error while deleting account.' });
     }
   });
 

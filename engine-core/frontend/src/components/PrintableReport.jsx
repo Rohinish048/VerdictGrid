@@ -44,7 +44,7 @@ function formatSourceLabel(src) {
 // Compact verdict tag styling for print
 function getVerdictBadgeClass(tag = '') {
   const t = tag.toLowerCase();
-  if (t.includes('high risk') || t.includes('bear') || t.includes('red') || t.includes('pass')) {
+  if (t.includes('critical') || t.includes('high risk') || t.includes('bear') || t.includes('red') || t.includes('pass')) {
     return 'bg-rose-50 text-rose-800 border-rose-200';
   }
   if (t.includes('optimistic') || t.includes('strong') || t.includes('bull') || t.includes('low risk')) {
@@ -137,26 +137,30 @@ export function PrintableReport({
   companyName = 'Investment Opportunity',
   sector = 'Technology & AI',
   stage = 'Seed / Series A',
-  raise = '$2.5M',
-  score = '8.0',
+  raise = 'Not specified',
+  score = '0.0',
   verdict = {},
   debatePoints = [],
   agentStates = {},
   idea = '',
 }) {
-  const scoreNum = parseFloat(score) || 8.0;
-  const recommendation = verdict?.recommendation || 'Recommended for Investment';
+  const parsedScore = parseFloat(score);
+  const scoreNum = Number.isFinite(parsedScore) ? parsedScore : 0;
+  const recommendation = verdict?.recommendation || 'Pending Review';
   const reasoning = verdict?.reasoning || 'Autonomous multi-agent diligence completed.';
   const subScores = verdict?.subScores || null;
 
-  const isHighConviction = scoreNum >= 8;
-  const isModerate = scoreNum >= 6 && scoreNum < 8;
+  const isHighConviction = scoreNum >= 7.5;
+  const isConditional = scoreNum >= 6.0 && scoreNum < 7.5;
+  const isHold = scoreNum >= 4.5 && scoreNum < 6.0;
 
   const convictionLabel = isHighConviction
     ? 'HIGH CONVICTION — PROCEED TO TERM SHEET'
-    : isModerate
-      ? 'MODERATE CONVICTION — REVISE TERMS'
-      : 'LOW CONVICTION — PASS / MONITOR';
+    : isConditional
+      ? 'CONDITIONAL — VERIFY DILIGENCE GATES'
+      : isHold
+        ? 'HOLD — MORE DILIGENCE REQUIRED'
+        : 'LOW CONVICTION — PASS';
 
   const currentDate = new Date().toLocaleDateString('en-US', {
     month: 'long',
@@ -229,7 +233,7 @@ export function PrintableReport({
                         {scoreNum.toFixed(1)} <span className="text-xs font-normal text-slate-500">/ 10</span>
                       </div>
                       <div className="text-[9px] font-mono uppercase font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-300">
-                        {isHighConviction ? 'STRONG BUY' : isModerate ? 'CAUTIOUS' : 'PASS'}
+                        {isHighConviction ? 'INVEST' : isConditional ? 'CONDITIONAL' : isHold ? 'HOLD' : 'PASS'}
                       </div>
                     </div>
                   </div>

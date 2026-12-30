@@ -45,13 +45,7 @@ const PRESET_CASES = [
 
 const ACCEPTED_TYPES = [
   'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'text/plain',
-  'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 ];
 
@@ -63,7 +57,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function CaseIntakeForm({ onSubmit, loading, caseId, resetKey }) {
+export function CaseIntakeForm({ onSubmit, onReset, loading, caseId, resetKey }) {
   const [messages, setMessages] = useState(() => {
     try {
       const saved = localStorage.getItem(MESSAGES_STORAGE_KEY);
@@ -199,7 +193,7 @@ const [isLaunched, setIsLaunched] = useState(() => {
       if (!f) return;
 
       const lower = (f.name || '').toLowerCase();
-      const isAllowedExt = /\.(pdf|docx|doc|pptx|ppt|txt|jpg|jpeg|png|webp)$/i.test(lower);
+      const isAllowedExt = /\.(pdf|docx|pptx)$/i.test(lower);
       if (!ACCEPTED_TYPES.includes(f.type) && !isAllowedExt) {
         setFileError(`"${f.name}" is not a supported file format.`);
         return;
@@ -251,7 +245,7 @@ const [isLaunched, setIsLaunched] = useState(() => {
   // Silently send PDF / DOCX / PPTX files to backend to extract clean text
   const parseAttachedFiles = async (attachedFiles) => {
     const docFiles = attachedFiles.filter((f) =>
-      /\.(pdf|docx|pptx|txt)$/i.test(f.name || '')
+      /\.(pdf|docx|pptx)$/i.test(f.name || '')
     );
     if (docFiles.length === 0) return '';
 
@@ -477,6 +471,10 @@ const [isLaunched, setIsLaunched] = useState(() => {
     setPreparedText('');
     setFileError('');
     setIsLaunched(false);
+
+    if (typeof onReset === 'function') onReset();
+
+
     try {
       localStorage.removeItem(MESSAGES_STORAGE_KEY);
       localStorage.removeItem(PREPARED_STORAGE_KEY);

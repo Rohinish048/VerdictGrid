@@ -34,7 +34,11 @@ export async function runMarketAnalyst(idea, emitStep = () => {}) {
         ],
         temperature: 0,
       });
-      queries = planCompletion.choices[0].message.content.split(',').map((q) => q.trim());
+      const parsedQueries = planCompletion.choices[0].message.content
+        .split(',')
+        .map((q) => q.replace(/^["'\s\d.-]+|["'\s]+$/g, '').trim())
+        .filter((q) => q.length > 4);
+      if (parsedQueries.length > 0) queries = parsedQueries;
     } catch (err) {
       console.warn('[Market Analyst Groq Plan Fallback]:', err.message);
     }
@@ -69,19 +73,23 @@ export async function runMarketAnalyst(idea, emitStep = () => {}) {
             role: 'system',
             content: `You are a senior VC Market Analyst at a top-tier venture firm. Analyze this startup's market opportunity using the evidence provided.
 
+STRICT GROUNDING RULES:
+- Never attribute metrics from External Market Research (such as another company's ARR, payback, or margins) to ${details.companyName}.
+- Only cite TAM/CAGR figures that appear in External Market Research below.
+- Do NOT quote or estimate valuation multiples — leave valuation math to the Financial Modeler.
+
 Write your finding as 4-5 bullet points. Each bullet MUST:
 - Start with a bold label like **Market Size:**, **Growth Rate:**, **Customer Pain:**, **Market Timing:**, **Bottom Line:**
-- Include a SPECIFIC real-world data point, figure, or named example (e.g., "Mint.com reached 1.5M users in 2 years", "$47B personal finance app market by 2027 per Allied Market Research")
-- Be written in plain English that a non-technical founder can understand immediately
+- Include a SPECIFIC real-world data point, figure, or named example from the research evidence
+- Be written in plain English that a non-technical investor can understand immediately
 - Avoid generic phrases like "large market" or "high demand" without numbers
 
-Do NOT quote or estimate valuation multiples — leave valuation math to the Financial Modeler.
 Do NOT use IDs, chunk references, or technical tokens in the text.
 ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
           },
           {
             role: 'user',
-            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\nTarget Raise: ${details.targetRaise}\n\nFounder's Pitch:\n${idea}${verifiedMath}\n\nResearch Evidence:\n${contextStr}`,
+            content: `Startup: ${details.companyName}\nSector: ${details.sector}\nStage: ${details.stage}\nTarget Raise: ${details.targetRaise}\n\nFounder's Pitch:\n${idea}${verifiedMath}\n\nExternal Market Research:\n${contextStr}`,
           },
         ],
         response_format: { type: 'json_object' },
@@ -95,13 +103,12 @@ ${AGENT_JSON_SCHEMA_INSTRUCTION}`,
     }
   }
 
-  // Specific, example-driven default finding
   const simulatedFinding = {
-    finding: `**Market Size:** The ${details.sector} market is estimated at $24.8B globally, with India's share growing to $8.1B by 2027 (Statista, 2024).\n**Growth Rate:** The sector is expanding at 22% CAGR — faster than the broader SaaS industry average of 17% (Gartner, 2024).\n**Customer Pain:** 68% of businesses in this space still rely on manual processes, leading to a documented 35% efficiency loss (McKinsey Operations Report, 2023).\n**Market Timing:** Regulatory tailwinds and post-COVID digital adoption have created a clear window — similar to how Freshworks captured India's SME CRM market in 2015.\n**Bottom Line:** Strong macro conditions with limited specialized competition — a classic greenfield opportunity.`,
-    confidence: 'high',
-    evidence: ['Statista Market Report 2024', 'Gartner SaaS Benchmark'],
-    verdictTag: 'Strong Positive',
+    finding: `**Live Model Unavailable:** Market sizing synthesis could not reach the LLM for ${details.companyName} (${details.sector}).\n**Next Step:** Re-run analysis once model connectivity recovers to verify TAM, regional CAGR, and customer urgency against live market reports.`,
+    confidence: 'low',
+    evidence: [],
+    verdictTag: 'Needs Manual Review',
   };
 
-  return verifyGrounding(simulatedFinding, simulatedFinding.evidence);
+  return verifyGrounding(simulatedFinding, []);
 }

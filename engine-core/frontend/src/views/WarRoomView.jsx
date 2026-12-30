@@ -7,6 +7,7 @@ import { ShieldAlert, ArrowRight, CheckCircle2, ExternalLink } from 'lucide-reac
 export function WarRoomView({
   caseId,
   resetKey,
+  onResetWarRoom,
   onStartAnalysis,
   loading,
   fetchError,
@@ -77,6 +78,7 @@ export function WarRoomView({
       {/* Case Intake Form */}
       <CaseIntakeForm
         onSubmit={onStartAnalysis}
+        onReset={onResetWarRoom}
         loading={loading}
         caseId={caseId}
         resetKey={resetKey}
@@ -124,7 +126,7 @@ export function WarRoomView({
           <div className="flex flex-wrap items-center gap-2.5">
             {caseId && (
               <a
-                href={`/dossiers/${caseId}`}
+                href={`#/dossiers/${caseId}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 px-4 py-2.5 bg-white dark:bg-white/10 hover:bg-slate-50 dark:hover:bg-white/20 border border-slate-200 dark:border-white/15 text-slate-800 dark:text-white text-sm font-bold rounded-xl shadow-sm transition-all whitespace-nowrap"

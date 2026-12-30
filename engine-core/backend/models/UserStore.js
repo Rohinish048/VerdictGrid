@@ -14,7 +14,11 @@ export const UserStore = {
     if (mongoose.connection.readyState === 1) {
       try {
         const doc = await User.findOne({ email: normalizedEmail });
-        if (doc) return doc.toObject();
+        if (doc) {
+          const obj = doc.toObject();
+          obj._id = doc._id.toString();
+          return obj;
+        }
       } catch (err) {
         console.warn('[UserStore] MongoDB findByEmail failed, checking memory:', err.message);
       }
@@ -28,15 +32,20 @@ export const UserStore = {
   },
 
   async findById(id) {
-    if (mongoose.connection.readyState === 1 && isValidUserId(id)) {
+    const strId = id ? String(id) : '';
+    if (mongoose.connection.readyState === 1 && isValidUserId(strId)) {
       try {
-        const doc = await User.findById(id).select('-password');
-        if (doc) return doc.toObject();
+        const doc = await User.findById(strId).select('-password');
+        if (doc) {
+          const obj = doc.toObject();
+          obj._id = doc._id.toString();
+          return obj;
+        }
       } catch (err) {
         console.warn('[UserStore] MongoDB findById failed:', err.message);
       }
     }
-    const memUser = userMemoryStore.get(id);
+    const memUser = userMemoryStore.get(strId);
     if (memUser) {
       const { password, ...safeUser } = memUser;
       return safeUser;
@@ -65,6 +74,15 @@ export const UserStore = {
       }
     }
 
+    // Prevent duplicate email in memory-only mode as well
+    for (const u of userMemoryStore.values()) {
+      if (u.email && u.email.toLowerCase() === normalizedEmail) {
+        const dupErr = new Error('Duplicate email');
+        dupErr.code = 11000;
+        throw dupErr;
+      }
+    }
+
     const id = 'usr_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
     const newRecord = {
       _id: id,
@@ -83,13 +101,16 @@ export const UserStore = {
   },
 
   async updateUser(id, updateData) {
+    const strId = id ? String(id) : '';
     let updatedObj = null;
-    if (mongoose.connection.readyState === 1 && isValidUserId(id)) {
+
+    if (mongoose.connection.readyState === 1 && isValidUserId(strId)) {
       try {
-        const doc = await User.findByIdAndUpdate(id, updateData, {
-          returnDocument: 'after',
-          runValidators: true,
-        }).select('-password');
+        const doc = await User.findByIdAndUpdate(
+          strId,
+          { $set: updateData },
+          { returnDocument: 'after', runValidators: true }
+        ).select('-password');
         if (doc) {
           updatedObj = doc.toObject();
           updatedObj._id = doc._id.toString();
@@ -98,15 +119,40 @@ export const UserStore = {
         console.warn('[UserStore] MongoDB updateUser failed:', err.message);
       }
     }
-    const existing = userMemoryStore.get(id) || { _id: id };
+
+    if (updatedObj) {
+      userMemoryStore.set(strId, updatedObj);
+      return updatedObj;
+    }
+
+    const existing = userMemoryStore.get(strId);
+    if (!existing) return null;
+
     const merged = {
       ...existing,
       ...updateData,
       updatedAt: new Date(),
     };
-    userMemoryStore.set(id, merged);
-    const result = updatedObj || merged;
-    const { password, ...safeUser } = result;
+    userMemoryStore.set(strId, merged);
+    const { password, ...safeUser } = merged;
     return safeUser;
+  },
+
+  async deleteUser(id) {
+    const strId = id ? String(id) : '';
+    if (!strId) return { deleted: false, mongoDeleted: false, memDeleted: false };
+
+    let mongoDeleted = false;
+    if (mongoose.connection.readyState === 1 && isValidUserId(strId)) {
+      const result = await User.findByIdAndDelete(strId);
+      mongoDeleted = Boolean(result);
+    }
+
+    const memDeleted = userMemoryStore.delete(strId);
+    return {
+      deleted: mongoDeleted || memDeleted,
+      mongoDeleted,
+      memDeleted,
+    };
   },
 };

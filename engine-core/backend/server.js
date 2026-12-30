@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 if (typeof globalThis.DOMMatrix === 'undefined') {
   globalThis.DOMMatrix = class DOMMatrix {};
 }
@@ -6,12 +8,9 @@ import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import { connectDB, getDBStatus } from './config/db.js';
 import { createCaseRouter } from './routes/cases.js';
 import { createAuthRouter } from './routes/auth.js';
-
-dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
@@ -47,7 +46,7 @@ app.use(express.json({ limit: '1mb' }));
 // Socket.io Room Subscription
 io.on('connection', (socket) => {
   socket.on('join:case', (caseId) => {
-    if (!caseId) return;
+    if (!caseId || typeof caseId !== 'string') return;
     socket.join(caseId);
     console.log(`[Socket] ${socket.id} joined case room: ${caseId}`);
   });
@@ -64,12 +63,21 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Ensure MongoDB is connected before handling API requests on Vercel cold starts
+// Deduplicate concurrent cold-start DB connections on serverless hosts
+let dbConnectPromise = null;
+async function ensureDBConnected() {
+  if (getDBStatus() || !process.env.MONGODB_URI) return;
+  if (!dbConnectPromise) {
+    dbConnectPromise = connectDB().finally(() => {
+      dbConnectPromise = null;
+    });
+  }
+  await dbConnectPromise;
+}
+
 app.use(async (req, res, next) => {
   try {
-    if (!getDBStatus()) {
-      await connectDB();
-    }
+    await ensureDBConnected();
     next();
   } catch (err) {
     console.error('MongoDB connection error:', err);
@@ -85,7 +93,7 @@ const PORT = process.env.PORT || 5000;
 
 if (!process.env.VERCEL) {
   async function startServer() {
-    await connectDB();
+    await ensureDBConnected();
     server.listen(PORT, () => {
       console.log(`🚀 VerdictGrid Backend listening on http://localhost:${PORT}`);
     });

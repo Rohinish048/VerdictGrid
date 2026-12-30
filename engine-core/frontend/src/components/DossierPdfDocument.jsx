@@ -23,6 +23,7 @@ function cleanText(text = '') {
     .replace(/\btavily_\d+_\d+\b/gi, '')
     .replace(/\s*(?:【\s*】|\[\s*\]|［\s*］|〔\s*〕|〖\s*〗)/g, '')
     .replace(/\s*\[?\d*†[^\s\]】)]*[\]】)]?/g, '')
+    .replace(/₹\s*/g, 'INR ')
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
@@ -461,7 +462,7 @@ const styles = StyleSheet.create({
 
 function getVerdictStyle(tag = '') {
   const t = tag.toLowerCase();
-  if (t.includes('high risk') || t.includes('bear') || t.includes('red') || t.includes('pass')) {
+  if (t.includes('critical') || t.includes('high risk') || t.includes('bear') || t.includes('red') || t.includes('pass')) {
     return styles.verdictBadgeBear;
   }
   if (t.includes('optimistic') || t.includes('strong') || t.includes('bull') || t.includes('low risk')) {
@@ -527,25 +528,29 @@ export function DossierPdfDocument({
   companyName = 'Investment Opportunity',
   sector = 'Technology & AI',
   stage = 'Seed / Series A',
-  raise = '$2.5M',
-  score = '8.0',
+  raise = 'Not specified',
+  score = '0.0',
   verdict = {},
   debatePoints = [],
   agentStates = {},
   idea = '',
 }) {
-  const scoreNum = parseFloat(score) || 8.0;
-  const recommendation = verdict?.recommendation || 'Recommended for Investment';
+  const parsedScore = parseFloat(score);
+  const scoreNum = Number.isFinite(parsedScore) ? parsedScore : 0;
+  const recommendation = verdict?.recommendation || 'Pending Review';
   const reasoning = verdict?.reasoning || 'Autonomous multi-agent diligence completed.';
   const subScores = verdict?.subScores || null;
 
-  const isHighConviction = scoreNum >= 8;
-  const isModerate = scoreNum >= 6 && scoreNum < 8;
+  const isHighConviction = scoreNum >= 7.5;
+  const isConditional = scoreNum >= 6.0 && scoreNum < 7.5;
+  const isHold = scoreNum >= 4.5 && scoreNum < 6.0;
   const convictionLabel = isHighConviction
     ? 'HIGH CONVICTION — PROCEED TO TERM SHEET'
-    : isModerate
-      ? 'MODERATE CONVICTION — REVISE TERMS'
-      : 'LOW CONVICTION — PASS / MONITOR';
+    : isConditional
+      ? 'CONDITIONAL — VERIFY DILIGENCE GATES'
+      : isHold
+        ? 'HOLD — MORE DILIGENCE REQUIRED'
+        : 'LOW CONVICTION — PASS';
 
   const currentDate = new Date().toLocaleDateString('en-US', {
     month: 'long',
@@ -596,7 +601,7 @@ export function DossierPdfDocument({
                 {scoreNum.toFixed(1)} <Text style={styles.scoreOutOf}>/ 10</Text>
               </Text>
               <Text style={styles.scoreBadge}>
-                {isHighConviction ? 'STRONG BUY' : isModerate ? 'CAUTIOUS' : 'PASS'}
+                {isHighConviction ? 'INVEST' : isConditional ? 'CONDITIONAL' : isHold ? 'HOLD' : 'PASS'}
               </Text>
             </View>
           </View>

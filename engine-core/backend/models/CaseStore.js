@@ -8,6 +8,11 @@ function isValidObjectId(id) {
   return typeof id === 'string' && mongoose.Types.ObjectId.isValid(id) && !id.startsWith('case_');
 }
 
+function normalizeUserId(userId) {
+  if (userId === null || userId === undefined || userId === '') return null;
+  return String(userId);
+}
+
 function mergeDotNotation(target, updateData) {
   const result = { ...target };
 
@@ -31,9 +36,14 @@ function mergeDotNotation(target, updateData) {
 
 export const CaseStore = {
   async createCase(data) {
+    const normalizedData = {
+      ...data,
+      userId: normalizeUserId(data.userId),
+    };
+
     if (mongoose.connection.readyState === 1) {
       try {
-        const doc = await Case.create(data);
+        const doc = await Case.create(normalizedData);
         const obj = doc.toObject();
         obj._id = doc._id.toString();
         memoryStore.set(obj._id, obj);
@@ -46,12 +56,13 @@ export const CaseStore = {
     const id = 'case_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
     const newRecord = {
       _id: id,
-      userId: data.userId || null,
-      idea: data.idea,
-      startupName: data.startupName || null,
-      sector: data.sector || null,
-      stage: data.stage || null,
-      targetRaise: data.targetRaise || null,
+      userId: normalizedData.userId,
+      idea: normalizedData.idea,
+      startupName: normalizedData.startupName || null,
+      sector: normalizedData.sector || null,
+      stage: normalizedData.stage || null,
+      targetRaise: normalizedData.targetRaise || null,
+      score: null,
       status: 'pending',
       findings: {
         market: { finding: '', confidence: 'medium', evidence: [], verdictTag: 'Pending', traceability: 'unverified', sources: [] },
@@ -75,7 +86,11 @@ export const CaseStore = {
 
     if (mongoose.connection.readyState === 1 && isValidObjectId(id)) {
       try {
-        const doc = await Case.findByIdAndUpdate(id, updateData, { returnDocument: 'after' });
+        const doc = await Case.findByIdAndUpdate(
+          id,
+          { $set: updateData },
+          { returnDocument: 'after' }
+        );
         if (doc) {
           updatedObj = doc.toObject();
           updatedObj._id = doc._id.toString();
@@ -85,63 +100,110 @@ export const CaseStore = {
       }
     }
 
+    if (updatedObj) {
+      memoryStore.set(id, updatedObj);
+      return updatedObj;
+    }
+
     const existing = memoryStore.get(id) || { _id: id };
     const merged = {
       ...mergeDotNotation(existing, updateData),
       updatedAt: new Date(),
     };
     memoryStore.set(id, merged);
-    return updatedObj || merged;
+    return merged;
   },
 
-  async findCaseById(id) {
+  async findCaseById(id, userId = null) {
+    const ownerId = normalizeUserId(userId);
+
     if (mongoose.connection.readyState === 1 && isValidObjectId(id)) {
       try {
-        const doc = await Case.findById(id);
+        const query = ownerId ? { _id: id, userId: ownerId } : { _id: id };
+        const doc = await Case.findOne(query);
         if (doc) {
           const obj = doc.toObject();
           obj._id = doc._id.toString();
           return obj;
         }
+        return null;
       } catch (err) {
         console.warn('[CaseStore] MongoDB findById failed:', err.message);
       }
     }
-    return memoryStore.get(id) || null;
+
+    const cached = memoryStore.get(id) || null;
+    if (!cached) return null;
+    if (ownerId && normalizeUserId(cached.userId) !== ownerId) return null;
+    return cached;
   },
 
   async findAllCases({ limit = 50, userId = null } = {}) {
+    const ownerId = normalizeUserId(userId);
+
     if (mongoose.connection.readyState === 1) {
       try {
-        const query = userId ? { userId } : {};
+        const query = ownerId ? { userId: ownerId } : {};
         const docs = await Case.find(query).sort({ createdAt: -1 }).limit(limit).lean();
         return docs.map((d) => ({ ...d, _id: d._id.toString() }));
       } catch (err) {
         console.warn('[CaseStore] MongoDB findAll failed, using memory cache:', err.message);
       }
     }
+
     let all = Array.from(memoryStore.values());
-    if (userId) all = all.filter((c) => c.userId === userId);
+    if (ownerId) all = all.filter((c) => normalizeUserId(c.userId) === ownerId);
     all.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return all.slice(0, limit);
   },
 
-  async deleteCase(id) {
+  async deleteCase(id, userId = null) {
     const dbConnected = mongoose.connection.readyState === 1;
+    const ownerId = normalizeUserId(userId);
     let mongoDeleted = false;
 
     if (dbConnected && isValidObjectId(id)) {
-      // Do NOT swallow MongoDB errors here — let the route return 500 if Atlas fails
-      const result = await Case.findByIdAndDelete(id);
+      // Atomic ownership-enforced delete in MongoDB — do NOT swallow Atlas errors
+      const query = ownerId ? { _id: id, userId: ownerId } : { _id: id };
+      const result = await Case.findOneAndDelete(query);
       mongoDeleted = Boolean(result);
     }
 
-    const memDeleted = memoryStore.delete(id);
+    let memDeleted = false;
+    const cached = memoryStore.get(id);
+    if (cached && (!ownerId || normalizeUserId(cached.userId) === ownerId)) {
+      memDeleted = memoryStore.delete(id);
+    }
 
     return {
       deleted: mongoDeleted || memDeleted,
       mongoDeleted,
       memDeleted,
+    };
+  },
+
+  async deleteCasesByUserId(userId) {
+    const ownerId = normalizeUserId(userId);
+    if (!ownerId) return { deletedCount: 0 };
+
+    let mongoDeletedCount = 0;
+    if (mongoose.connection.readyState === 1) {
+      const result = await Case.deleteMany({ userId: ownerId });
+      mongoDeletedCount = result?.deletedCount || 0;
+    }
+
+    let memDeletedCount = 0;
+    for (const [id, c] of memoryStore.entries()) {
+      if (normalizeUserId(c.userId) === ownerId) {
+        memoryStore.delete(id);
+        memDeletedCount += 1;
+      }
+    }
+
+    return {
+      deletedCount: Math.max(mongoDeletedCount, memDeletedCount),
+      mongoDeletedCount,
+      memDeletedCount,
     };
   },
 };

@@ -10,10 +10,11 @@ export function parsePitchDetails(rawText = '') {
   }
 
   const text = rawText.trim();
+  const nextLabel = '(?=\\s+(?:Company|Startup|Name|Stage|Round|Sector|Industry|Category|Target\\s+Raise|Raise):|\\r|\\n|$)';
 
   // Extract Company Name
   let companyName = 'Startup Venture';
-  const explicitMatch = text.match(/(?:Company|Startup|Name):\s*([^\n\r,]+)/i);
+  const explicitMatch = text.match(new RegExp(`(?:Company|Startup|Name):\\s*([^,\\r\\n]+?)${nextLabel}`, 'i'));
   const calledMatch = text.match(/\b(?:called|named)\s+([A-Z][A-Za-z0-9.\s&-]{1,32}?)(?=[:.,\n]|$)/i);
 
   if (explicitMatch?.[1]) {
@@ -29,11 +30,11 @@ export function parsePitchDetails(rawText = '') {
     }
   }
 
-  // Extract Stage
+  // Extract Stage (strip trailing raise/valuation parentheticals like "($6.0M at $38M pre-money)")
   let stage = 'Seed / Series A';
-  const stageMatch = text.match(/(?:Stage|Round):\s*([^\n\r]+)/i);
+  const stageMatch = text.match(new RegExp(`(?:Stage|Round):\\s*([^\\r\\n]+?)${nextLabel}`, 'i'));
   if (stageMatch?.[1]) {
-    stage = stageMatch[1].trim();
+    stage = stageMatch[1].split(/\s*\(|\s+at\s+/i)[0].trim();
   } else if (/pre[-\s]?seed/i.test(text)) {
     stage = 'Pre-Seed';
   } else if (/series\s+[a-d]/i.test(text)) {
@@ -43,13 +44,21 @@ export function parsePitchDetails(rawText = '') {
     stage = 'Seed Round';
   }
 
-  // Extract Target Raise / Valuation (supports explicit label + $, ₹, €)
+  // Extract Target Raise (prioritizes explicit Raise label, Stage parenthetical, and "raising X" before generic currency)
   let targetRaise = 'Not specified';
-  const explicitRaiseMatch = text.match(/(?:Target\s+)?Raise\s*:\s*([^\n\r]+)/i);
-  const raisingMatch = text.match(/rais(?:ing|e)\s+(?:[$₹€]|USD|INR|EUR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i);
+  const explicitRaiseMatch = text.match(new RegExp(`(?:Target\\s+)?Raise\\s*:\\s*([^\\r\\n]+?)${nextLabel}`, 'i'));
+  const stageParenRaiseMatch = text.match(
+    /(?:Pre[-\s]?Seed|Seed|Series\s+[A-D])\s*\(\s*([$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i
+  );
+  const raisingMatch = text.match(
+    /rais(?:ing|e)\s+(?:[$₹€]|USD|INR|EUR)?\s*([0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i
+  );
   const currencyMatch = text.match(/(?:[$₹€]\s*[0-9.,]+\s*(?:M|K|B|Cr|L|million|crore|lakhs?)?)/i);
+
   if (explicitRaiseMatch?.[1]) {
     targetRaise = explicitRaiseMatch[1].split(/\s+(?:at|pre-money|valuation)\b|\(/i)[0].trim();
+  } else if (stageParenRaiseMatch?.[1]) {
+    targetRaise = stageParenRaiseMatch[1].trim();
   } else if (raisingMatch?.[0]) {
     targetRaise = raisingMatch[0].replace(/rais(?:ing|e)\s+/i, '').trim();
   } else if (currencyMatch?.[0]) {
@@ -58,7 +67,7 @@ export function parsePitchDetails(rawText = '') {
 
   // Extract Sector
   let sector = 'Technology & Software';
-  const sectorMatch = text.match(/(?:Sector|Industry|Category):\s*([^\n\r]+)/i);
+  const sectorMatch = text.match(new RegExp(`(?:Sector|Industry|Category):\\s*([^\\r\\n]+?)${nextLabel}`, 'i'));
   if (sectorMatch?.[1]) {
     sector = sectorMatch[1].trim();
   } else if (/climate|solar|battery|energy|carbon|green|sustainability/i.test(text)) {

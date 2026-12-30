@@ -3,13 +3,15 @@ import { API_BASE_URL } from '../config';
 
 const AuthContext = createContext(null);
 
-const TOKEN_KEY = 'verdictgrid_auth_token';
+export const TOKEN_KEY = 'verdictgrid_auth_token';
 const USER_KEY = 'verdictgrid_auth_user';
 
 const USER_SCOPED_STORAGE_KEYS = [
   'verdictgrid_completed_cases',
   'verdictgrid_active_case_id',
   'verdictgrid_active_case_idea',
+  'verdictgrid_warroom_messages',
+  'verdictgrid_warroom_prepared',
   'verdictgrid_compare_deal_a',
   'verdictgrid_compare_deal_b',
 ];
@@ -17,6 +19,13 @@ const USER_SCOPED_STORAGE_KEYS = [
 function clearUserScopedCache() {
   try {
     USER_SCOPED_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+    // Also remove per-user cached deal lists (verdictgrid_completed_cases_<userId>)
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('verdictgrid_completed_cases_')) {
+        localStorage.removeItem(key);
+      }
+    }
   } catch {
     // ignore storage errors
   }
@@ -49,7 +58,7 @@ export function AuthProvider({ children, googleEnabled = false }) {
     const nextUserId = newUser?._id || newUser?.id || null;
 
     // Clear previous account's cached deals whenever logging out or switching users
-    if (!newToken || !newUser || (prevUserId && nextUserId && prevUserId !== nextUserId)) {
+    if (!newToken || !newUser || (prevUserId && nextUserId && String(prevUserId) !== String(nextUserId))) {
       clearUserScopedCache();
     }
 
@@ -104,7 +113,6 @@ export function AuthProvider({ children, googleEnabled = false }) {
           return;
         }
         if (!res.ok) {
-          // Temporary server/cold-start error — keep cached session intact
           return;
         }
         const data = await res.json();

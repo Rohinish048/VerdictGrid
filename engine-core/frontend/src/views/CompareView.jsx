@@ -21,6 +21,8 @@ export const DEMO_DEAL = {
   score: 8.6,
   idea: 'Company: VerdictGrid AI\nStage: Seed ($3.0M at $18M pre-money)\nSector: AI Due Diligence & Investment Workflow Automation\n\nBuilds a multi-agent investment committee copilot for VC, PE, and family offices. Automates market sizing, competitor mapping, unit-economics modeling, and risk flagging from pitch decks and live web data into structured IC memos. Currently at $740K ARR across 18 institutional funds with 84% software gross margins, 1.2% monthly logo churn, and 18 months of runway.',
   verdict: {
+    score: 8.6,
+    subScores: { market: 9.0, moat: 8.6, unitEconomics: 8.8, riskSafety: 7.4 },
     recommendation: 'Invest',
     reasoning:
       'VerdictGrid AI operates in a fast-growing investment-workflow market with strong traction across 18 paying funds and $740K ARR. Its 84% software gross margins and 1.2% monthly churn support an estimated 4.8x LTV/CAC and 7-month payback, saving analysts 15–25 hours per deal. The primary watch-item is incumbent distribution risk from PitchBook and Affinity bundling native AI memo tools, alongside strict privacy requirements for confidential decks. Before closing the $3.0M seed at $18M pre-money, investors should validate net dollar retention and pilot-to-paid conversion rates.',
@@ -104,7 +106,6 @@ function stripTavilyIds(text = '') {
     .trim();
 }
 
-// Handles BOTH string findings and nested { finding: "..." } objects from agentStates
 function getAgentText(agentObj) {
   if (!agentObj) return '';
   if (typeof agentObj === 'string') return stripTavilyIds(agentObj);
@@ -131,27 +132,30 @@ function extractLabeledLine(text = '', labelRegex) {
   return match.replace(labelRegex, '').replace(/^[:\-–—\s]+/, '').trim();
 }
 
-// Normalize a completed analysis case into the comparison shape
 function normalizeDeal(deal) {
   if (!deal) return null;
   if (deal.radar && deal.metrics && deal.id === DEMO_DEAL.id) return deal;
 
   const id = deal._id || deal.id || deal.name;
-  const scoreNum = parseFloat(deal.score ?? deal.verdict?.score ?? 0);
-  const scoreNorm = Math.round(scoreNum * 10);
+  const scoreNum = parseFloat(deal.verdict?.score ?? deal.score ?? 0) || 0;
+  const scoreNorm = Math.min(100, Math.max(0, Math.round(scoreNum * 10)));
 
   const market = deal.findings?.market || deal.agentStates?.market || {};
   const competitor = deal.findings?.competitor || deal.agentStates?.competitor || {};
   const financial = deal.findings?.financial || deal.agentStates?.financial || {};
   const risk = deal.findings?.risk || deal.agentStates?.risk || {};
 
+  // Prefer calibrated subScores directly from Synthesizer so Deal Battle radar matches Dossier radar
+  const sub = deal.verdict?.subScores;
+  const toPct = (v) => Math.min(100, Math.max(0, Math.round((Number(v) || 0) * 10)));
   const confToScore = (c, fallback) =>
     c === 'high' ? 85 : c === 'medium' ? 68 : c === 'low' ? 45 : fallback;
 
-  const marketScore = confToScore(getAgentConfidence(market), 68);
-  const moatScore = confToScore(getAgentConfidence(competitor), 65);
-  const finScore = confToScore(getAgentConfidence(financial), 65);
-  const riskScore = confToScore(getAgentConfidence(risk), 60);
+  const hasSubScores = sub && typeof sub === 'object' && sub.market != null && sub.riskSafety != null;
+  const marketScore = hasSubScores ? toPct(sub.market) : confToScore(getAgentConfidence(market), 68);
+  const moatScore = hasSubScores ? toPct(sub.moat) : confToScore(getAgentConfidence(competitor), 65);
+  const finScore = hasSubScores ? toPct(sub.unitEconomics) : confToScore(getAgentConfidence(financial), 65);
+  const riskScore = hasSubScores ? toPct(sub.riskSafety) : confToScore(getAgentConfidence(risk), 60);
 
   const marketText = getAgentText(market);
   const compText = getAgentText(competitor);
@@ -159,24 +163,30 @@ function normalizeDeal(deal) {
   const riskText = getAgentText(risk);
   const reasoning = stripTavilyIds(deal.verdict?.reasoning || 'Multi-agent analysis completed.');
   const ideaText = String(deal.idea || '');
-  const combinedText = `${marketText}\n${finText}\n${reasoning}\n${ideaText}`;
+  const combinedText = `${finText}\n${ideaText}\n${reasoning}`;
 
-  // Parse sector from pitch if deal.sector is generic/missing
   const sectorMatch = ideaText.match(/(?:Sector|Industry|Category):\s*([^\n\r]+)/i);
   const sector = (deal.sector && deal.sector !== 'Technology & AI' && deal.sector !== 'Technology')
     ? deal.sector
     : (sectorMatch?.[1]?.trim() || deal.sector || 'Technology');
 
-  // Extract TAM, Gross Margin, Runway from agent findings -> verdict -> pitch
-  const tamMatch = combinedText.match(/\$[\d.,]+\s*(?:billion|million|bn|m|B|M|trillion|T)/i);
-  const marginMatch = combinedText.match(/(\d{1,3}(?:\.\d+)?%)\s*(?:software\s*)?(?:gross\s*)?margin/i);
-  const runwayMatch = combinedText.match(/(\d+(?:\s*-\s*\d+)?)\s*months?\s*(?:of\s*)?(?:cash\s*)?runway/i);
+  // Extract TAM strictly from Market Analyst's Market Size line first so ARR/raise never gets misread as TAM
+  const marketSizeLine = extractLabeledLine(marketText, /^(?:\*\*)?Market Size(?:\*\*)?/i) || marketText;
+  const tamMatch =
+    marketSizeLine.match(/(?:\$|₹|€)[\d.,]+\s*(?:billion|bn|B|trillion|T|million|mn|M)/i) ||
+    reasoning.match(/(?:\$|₹|€)[\d.,]+\s*(?:billion|bn|B|trillion|T)\s*(?:market|TAM)/i);
+
+  // Supports both positive and negative gross margins (e.g. "-14% gross margin", "82% software gross margins")
+  const marginMatch =
+    combinedText.match(/(-?\d{1,3}(?:\.\d+)?%)\s*(?:software\s+|net\s+|blended\s+)?(?:gross\s*)?margins?/i) ||
+    combinedText.match(/gross\s*margins?(?:\s+(?:is|are|of|at|:))?\s*(-?\d{1,3}(?:\.\d+)?%)/i);
+
+  const runwayMatch = combinedText.match(/(\d+(?:\s*-\s*\d+)?)\s*months?\s*(?:of\s*)?(?:cash\s+|operating\s+)?runway/i);
 
   const tam = tamMatch ? tamMatch[0] : 'Not stated';
-  const grossMargin = marginMatch ? marginMatch[1] : 'Not stated';
+  const grossMargin = marginMatch ? (marginMatch[1] || marginMatch[2]) : 'Not stated';
   const runway = runwayMatch ? `${runwayMatch[1]} Months` : 'Not stated';
 
-  // Prefer the actual "Moat:" line inside Competitor Scout, fallback to first 160 chars
   const moatLine = extractLabeledLine(compText, /^(?:\*\*)?Moat(?:\*\*)?/i)
     || extractLabeledLine(compText, /^(?:\*\*)?Key Differentiator(?:\*\*)?/i);
   const moatSummary = moatLine
@@ -185,7 +195,6 @@ function normalizeDeal(deal) {
       ? compText.slice(0, 170) + (compText.length > 170 ? '...' : '')
       : 'No competitor summary available.';
 
-  // Prefer the top risk line inside Risk Assessor
   const riskFirstLine = riskText.split('\n').map((l) => l.trim()).find(Boolean) || '';
   const primaryRisk = riskFirstLine
     ? riskFirstLine.slice(0, 170) + (riskFirstLine.length > 170 ? '...' : '')
@@ -195,13 +204,12 @@ function normalizeDeal(deal) {
     deal.verdict?.recommendation ||
     (scoreNum >= 7.5 ? 'Invest' : scoreNum >= 6.0 ? 'Invest — Conditional' : scoreNum >= 4.5 ? 'Hold — More Diligence' : 'Pass');
 
-  // Build up to 3 real, quantified IC Arbiter bullets
   const pros = [];
   if (tamMatch) {
     pros.push(`Target market projected at ${tamMatch[0]}`);
   }
-  if (marginMatch) {
-    pros.push(`Gross margin reported at ${marginMatch[1]}${runwayMatch ? ` with ${runwayMatch[1]} months runway` : ''}`);
+  if (grossMargin !== 'Not stated' && !grossMargin.startsWith('-')) {
+    pros.push(`Gross margin reported at ${grossMargin}${runwayMatch ? ` with ${runwayMatch[1]} months runway` : ''}`);
   }
   if (Array.isArray(deal.debatePoints)) {
     const agreed = deal.debatePoints.filter((p) => p.agreement && p.note);
@@ -219,11 +227,11 @@ function normalizeDeal(deal) {
 
   return {
     id,
-    name: deal.name || deal.startupName || (deal.idea ? deal.idea.slice(0, 40) : 'Analyzed Deal'),
+    name: deal.startupName || deal.name || (deal.idea ? deal.idea.slice(0, 40) : 'Analyzed Deal'),
     isDemo: false,
     sector,
     stage: deal.stage || 'Seed / Series A',
-    raise: deal.raise || deal.targetRaise || 'Not specified',
+    raise: deal.targetRaise || deal.raise || 'Not specified',
     score: scoreNum,
     verdict: {
       recommendation: rawVerdictRec,
@@ -557,7 +565,13 @@ export function CompareView({ completedCases = [] }) {
                 {[
                   { label: 'Target Raise', a: dealA.raise, b: dealB.raise, colorA: 'text-indigo-700 dark:text-cyan-300', colorB: 'text-rose-700 dark:text-rose-300' },
                   { label: 'Market TAM', a: dealA.metrics?.tam, b: dealB.metrics?.tam },
-                  { label: 'Gross Margin', a: dealA.metrics?.grossMargin, b: dealB.metrics?.grossMargin, colorA: 'text-emerald-600 dark:text-emerald-400', colorB: 'text-emerald-600 dark:text-emerald-400' },
+                  {
+                    label: 'Gross Margin',
+                    a: dealA.metrics?.grossMargin,
+                    b: dealB.metrics?.grossMargin,
+                    colorA: String(dealA.metrics?.grossMargin || '').startsWith('-') ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
+                    colorB: String(dealB.metrics?.grossMargin || '').startsWith('-') ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
+                  },
                   { label: 'Runway', a: dealA.metrics?.runway, b: dealB.metrics?.runway },
                 ].map(({ label, a, b, colorA, colorB }) => (
                   <div key={label} className="py-2.5 grid grid-cols-3 gap-2 items-center">

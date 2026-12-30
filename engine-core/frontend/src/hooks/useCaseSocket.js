@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { API_BASE_URL } from '../config';
 
 const SOCKET_URL = API_BASE_URL;
+const MAX_CONSECUTIVE_ERRORS = 10;
 
 const INITIAL_AGENT_STATES = {
   market: { status: 'idle', step: '', detail: '', finding: null },
@@ -57,8 +58,9 @@ export function useCaseSocket(caseId) {
     socketRef.current = socket;
 
     const isForCurrentCase = (payload) => {
-      if (!payload?.caseId) return true; // fallback for emitters that omit caseId
-      return payload.caseId === caseIdRef.current;
+      if (!caseIdRef.current) return false;
+      if (!payload?.caseId) return false;
+      return String(payload.caseId) === String(caseIdRef.current);
     };
 
     socket.on('connect', () => {
@@ -112,10 +114,33 @@ export function useCaseSocket(caseId) {
     socket.on('report:ready', (payload) => {
       if (!isForCurrentCase(payload)) return;
       const { verdict: finalVerdict, report } = payload;
+
+      if (report?.findings) {
+        setAgentStates((prev) => {
+          const next = { ...prev };
+          for (const key of ['market', 'competitor', 'financial', 'risk']) {
+            if (report.findings[key] && hasRealText(report.findings[key])) {
+              next[key] = {
+                ...next[key],
+                status: 'done',
+                step: 'Completed',
+                finding: report.findings[key],
+              };
+            }
+          }
+          return next;
+        });
+      }
+
+      if (Array.isArray(report?.debatePoints) && report.debatePoints.length > 0) {
+        setDebatePoints(report.debatePoints);
+      }
+
       if (isRealVerdict(finalVerdict)) {
         setVerdict(finalVerdict);
         isDoneRef.current = true;
       }
+
       if (report) setFullCaseData(report);
     });
 
@@ -133,11 +158,19 @@ export function useCaseSocket(caseId) {
 
   // 2. Reset stale state on case switch, join room (dev), hydrate, and poll every 1.5s until done
   useEffect(() => {
-    if (!caseId) return;
+    if (!caseId) {
+      if (!pendingStartRef.current) {
+        setAgentStates(INITIAL_AGENT_STATES);
+        setDebatePoints([]);
+        setVerdict(null);
+        setFullCaseData(null);
+        setError(null);
+      }
+      isDoneRef.current = false;
+      return;
+    }
 
-    // If startPending() already set the 4 cards to running right before POST /api/cases
-    // returned this new caseId, preserve RUNNING_AGENT_STATES so the default idle cards
-    // never flash back for a split second.
+    // Preserve RUNNING_AGENT_STATES if startPending() just fired before POST /api/cases returned caseId
     if (pendingStartRef.current) {
       pendingStartRef.current = false;
       setAgentStates((prev) => {
@@ -154,21 +187,25 @@ export function useCaseSocket(caseId) {
     setError(null);
     isDoneRef.current = false;
 
-    if (socketRef.current && socketRef.current.connected) {
-      socketRef.current.emit('join:case', caseId);
+    const activeSocket = socketRef.current;
+    if (activeSocket && activeSocket.connected) {
+      activeSocket.emit('join:case', caseId);
     }
 
     let cancelled = false;
     let pollTimer = null;
+    let consecutiveErrors = 0;
+    const controller = new AbortController();
 
     const hydrateCase = async () => {
-      if (isDoneRef.current) return true;
+      if (isDoneRef.current || cancelled) return true;
 
       try {
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('verdictgrid_auth_token') || localStorage.getItem('token');
         const res = await fetch(`${API_BASE_URL}/api/cases/${caseId}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
           cache: 'no-store',
+          signal: controller.signal,
         });
 
         if (cancelled) return true;
@@ -180,14 +217,23 @@ export function useCaseSocket(caseId) {
           return true;
         }
 
-        if (!res.ok) return false;
+        if (!res.ok) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+            setError(`Unable to fetch case status (${res.status}). Please refresh.`);
+            isDoneRef.current = true;
+            return true;
+          }
+          return false;
+        }
 
+        consecutiveErrors = 0;
         const data = await res.json();
         const doc = data.case || data;
         if (!doc || cancelled) return false;
 
         const docId = doc._id || doc.id;
-        if (docId && docId !== caseId) return false;
+        if (docId && String(docId) !== String(caseId)) return false;
 
         setFullCaseData(doc);
 
@@ -217,11 +263,20 @@ export function useCaseSocket(caseId) {
         });
 
         if (Array.isArray(doc.debatePoints) && doc.debatePoints.length > 0) {
-          setDebatePoints((prev) => (prev.length > 0 ? prev : doc.debatePoints));
+          setDebatePoints((prev) =>
+            doc.status === 'done' || doc.debatePoints.length >= prev.length
+              ? doc.debatePoints
+              : prev
+          );
         }
 
         if (isRealVerdict(doc.verdict)) {
-          setVerdict((prev) => prev || doc.verdict);
+          setVerdict(doc.verdict);
+          isDoneRef.current = true;
+          return true;
+        }
+
+        if (doc.status === 'done') {
           isDoneRef.current = true;
           return true;
         }
@@ -232,7 +287,14 @@ export function useCaseSocket(caseId) {
           return true;
         }
       } catch (err) {
+        if (err.name === 'AbortError' || cancelled) return true;
+        consecutiveErrors += 1;
         console.warn('[useCaseSocket] Hydration failed:', err.message);
+        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          setError('Lost connection while polling analysis status. Please refresh.');
+          isDoneRef.current = true;
+          return true;
+        }
       }
       return false;
     };
@@ -248,7 +310,11 @@ export function useCaseSocket(caseId) {
 
     return () => {
       cancelled = true;
+      controller.abort();
       if (pollTimer) clearTimeout(pollTimer);
+      if (activeSocket && activeSocket.connected) {
+        activeSocket.emit('leave:case', caseId);
+      }
     };
   }, [caseId]);
 

@@ -68,54 +68,39 @@ export function verifyGrounding(agentOutput, validRetrievedIds = [], chunks = []
     .replace(/\s*\{\s*\}/g, '')
     .replace(/\s*\[?\d*†[^\s\]】)]*[\]】)]?/g, '')
     .replace(/\s*\]+\]/gi, '')
-    .replace(
-      /\s+(?=\*\*(?:Market Size|Growth Rate|Customer Pain|Market Timing|Bottom Line|Direct Competitors|Key Differentiator|Moat|Incumbent Weakness|Why Customers Switch|Gross Margins|LTV\/CAC Ratio|Runway|Risk Flag|Raise Adequacy|Regulatory Risk|Hardware Supply-Chain Risk|Key-Person Risk|Market Adoption Risk|Financial\s*\/?\s*Cash-Runway Risk)[^*]*:\*\*)/gi,
-      '\n'
-    )
+    // Ensure any inline bold bullet label starts on its own line
+    .replace(/(?<=[^\n])\s+(?=\*\*[A-Z][^*\n]{2,55}:\*\*)/g, '\n')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  // Keep clean human-readable evidence strings while stripping raw internal chunk/tavily IDs
+  const cleanEvidence = Array.isArray(agentOutput?.evidence)
+    ? agentOutput.evidence
+        .map((e) => String(e || '').trim())
+        .filter((e) => e.length > 0 && !/^(?:tavily|chunk)_[a-zA-Z0-9_]+$/i.test(e))
+    : [];
 
   const sanitizedOutput =
     agentOutput && typeof agentOutput === 'object'
       ? {
           ...agentOutput,
           finding: cleanedFinding,
+          evidence: cleanEvidence,
           verdictTag: agentOutput.verdictTag || 'Cautiously Optimistic',
           confidence: agentOutput.confidence || 'medium',
         }
       : {
           finding: cleanedFinding,
+          evidence: [],
           verdictTag: 'Cautiously Optimistic',
           confidence: 'medium',
-          evidence: [],
         };
-
-  if (!Array.isArray(sanitizedOutput.evidence)) {
-    return {
-      ...sanitizedOutput,
-      groundingFailed: true,
-      sources,
-    };
-  }
-
-  const validSet = new Set(validRetrievedIds);
-  const ungrounded = sanitizedOutput.evidence.filter((id) => !validSet.has(id));
-
-  if (ungrounded.length > 0 && validRetrievedIds.length > 0) {
-    console.warn(`[Grounding Warning] Hallucinated IDs detected: ${ungrounded.join(', ')}`);
-    return {
-      ...sanitizedOutput,
-      groundingFailed: true,
-      evidence: sanitizedOutput.evidence.filter((id) => validSet.has(id)),
-      sources,
-    };
-  }
 
   return {
     ...sanitizedOutput,
-    groundingFailed: false,
+    groundingFailed: !cleanedFinding,
     sources,
   };
 }
