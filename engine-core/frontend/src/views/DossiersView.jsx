@@ -28,6 +28,12 @@ const normalizeNewlines = (str = '') =>
     .replace(/\(\s+/g, '(')
     .replace(/\s+\)/g, ')')
     .replace(/([.!?])\s+(?=\*\*[A-Z][^*]{1,40}:\*\*)/g, '$1\n')
+    // Remove orphaned bullet-only lines (•, -, *) and leading bullets before bold labels
+    .replace(/^\s*[•\-*]\s*$/gm, '')
+    .replace(/^\s*[•\-*]\s+(?=\*\*)/gm, '')
+    // Remove redundant standalone "Risk Score: X" lines from Risk Assessor
+    .replace(/^\s*(?:\*\*)?Risk Score:(?:\*\*)?\s*[\d./]+\s*\.?\s*$/gim, '')
+    .replace(/\n{2,}/g, '\n')
     .trim();
 
 const STOP_WORDS = new Set([
